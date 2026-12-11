@@ -210,8 +210,8 @@ pub struct LevelEnd {
     pub clock: i32,
     /// What the score sheet reads of the level.
     pub tally: Tally,
-    /// Cheat mode was on, so the result enters no high score table. The original has no cheat
-    /// mode.
+    /// Cheat mode was on, so the game has cheated ([`FrontEnd::has_cheated`]) from here on.
+    /// The original has no cheat mode.
     pub cheated: bool,
 }
 
@@ -338,6 +338,7 @@ pub struct FrontEnd<'a> {
     view_only: bool,
     enter_score: bool,
     cheated: bool,
+    cheats_forced: bool,
     return_screen: Screen,
     asking: Option<Asking>,
     era_movie: Option<u8>,
@@ -460,6 +461,7 @@ impl<'a> FrontEnd<'a> {
             view_only: false,
             enter_score: false,
             cheated: false,
+            cheats_forced: false,
             return_screen: Screen::MainMenu,
             asking: None,
             era_movie: None,
@@ -551,6 +553,21 @@ impl<'a> FrontEnd<'a> {
         self.tough
     }
 
+    /// Whether cheat mode has been on in a level of the game, which a save keeps and a load
+    /// brings back, or the run forces it ([`FrontEnd::force_cheats`]). Such a game's levels
+    /// start in cheat mode and its results enter no high score table.
+    #[must_use]
+    pub fn has_cheated(&self) -> bool {
+        self.cheated
+    }
+
+    /// Forces cheat mode for the run, as `--cheats` does: the game has cheated from here on,
+    /// and so has every game loaded after it, whatever its save holds.
+    pub fn force_cheats(&mut self) {
+        self.cheats_forced = true;
+        self.cheated = true;
+    }
+
     /// Takes what the front end asked to be played since this was last called.
     pub fn take_requests(&mut self) -> Vec<Request> {
         std::mem::take(&mut self.requests)
@@ -569,12 +586,13 @@ impl<'a> FrontEnd<'a> {
     }
 
     /// A new game's progress: the records reset, training's level 8 and a
-    /// standard game.
+    /// standard game, which has cheated only when the run forces cheat mode.
     fn new_game(&mut self) {
         self.progress = Progress::new();
         self.mode = Mode::Training;
         self.level = 8;
         self.tough = false;
+        self.cheated = self.cheats_forced;
     }
 
     /// One pass of the menus at `now` milliseconds: a key, the buttons, hover and clicks, the

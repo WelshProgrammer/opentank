@@ -77,6 +77,7 @@ fn campaign(name: &str, mode: Mode) -> Campaign {
         progress,
         mode,
         name: Name::of(&text(name)),
+        cheated: false,
     }
 }
 
@@ -203,6 +204,101 @@ fn a_slot_loads_its_tough_byte_records_and_mode_and_opens_the_map() {
         Mode::Medieval.map_screen(),
         "a missing file loads nothing"
     );
+}
+
+/// Ends a level the keyboard player lost, in cheat mode when `cheated`.
+fn lose(front: &mut FrontEnd<'_>, cheated: bool, now: u64) {
+    front.after_level(
+        LevelEnd {
+            won: false,
+            era_movie: None,
+            score: 0,
+            clock: 0,
+            tally: Tally::default(),
+            cheated,
+        },
+        now,
+    );
+}
+
+/// Saves the game to slot `slot` with no name typed.
+fn save_to(front: &mut FrontEnd<'_>, slot: u16, now: u64) {
+    front.slots(Screen::Save, Screen::CampaignMenu);
+    click(front, (200, 125 + 26 * i32::from(slot)), now);
+    key(front, ENTER, now + 20);
+}
+
+#[test]
+fn a_level_in_cheat_mode_leaves_a_game_that_has_cheated_and_its_save_keeps_that() {
+    let files = Files::default();
+    let mut front = front_with_slots(&files);
+    lose(&mut front, false, 1_000);
+    assert!(!front.has_cheated());
+    save_to(&mut front, 0, 1_100);
+    assert!(!saved(&files, 0).cheated);
+
+    lose(&mut front, true, 2_000);
+    assert!(front.has_cheated(), "a level lost in cheat mode counts");
+    lose(&mut front, false, 3_000);
+    assert!(front.has_cheated(), "a level without cheat mode does not undo it");
+    save_to(&mut front, 1, 3_100);
+    assert!(saved(&files, 1).cheated);
+    assert!(!saved(&files, 0).cheated, "the earlier save is as it was");
+}
+
+#[test]
+fn a_load_brings_back_whether_the_game_has_cheated() {
+    let files = Files::default();
+    let cheated = Campaign {
+        cheated: true,
+        ..campaign("CHEAT", Mode::Medieval)
+    };
+    files.put("SAVES\\SLOT0.SAV", cheated.seal().unwrap());
+    files.put("SAVES\\SLOT1.SAV", save_file("CLEAN", Mode::Medieval));
+    files.put("SAVES\\SAVE.002", original_save("OLD", Mode::Medieval));
+    let mut front = front_with_slots(&files);
+    front.slots(Screen::Load, Screen::CampaignMenu);
+    click(&mut front, (200, 125), 20);
+    assert!(front.has_cheated());
+
+    save_to(&mut front, 3, 100);
+    assert!(
+        saved(&files, 3).cheated,
+        "saved again, it stays a game that cheated"
+    );
+
+    front.slots(Screen::Load, Screen::CampaignMenu);
+    click(&mut front, (200, 125 + 26), 200);
+    assert!(
+        !front.has_cheated(),
+        "a save that has not cheated takes its place"
+    );
+
+    lose(&mut front, true, 1_000);
+    front.slots(Screen::Load, Screen::CampaignMenu);
+    click(&mut front, (200, 125 + 26 * 2), 1_100);
+    assert!(!front.has_cheated(), "the original's save has no cheat mode");
+}
+
+#[test]
+fn a_run_that_forces_cheat_mode_keeps_every_game_one_that_has_cheated() {
+    let files = Files::default();
+    files.put("SAVES\\SLOT0.SAV", save_file("CLEAN", Mode::Medieval));
+    let mut front = front_with_slots(&files);
+    front.force_cheats();
+    assert!(front.has_cheated(), "before any level");
+
+    front.slots(Screen::Load, Screen::CampaignMenu);
+    click(&mut front, (200, 125), 20);
+    assert_eq!(front.screen(), Mode::Medieval.map_screen());
+    assert!(
+        front.has_cheated(),
+        "a save that has not cheated does not undo it"
+    );
+
+    save_to(&mut front, 1, 100);
+    assert!(saved(&files, 1).cheated, "saved with no level played");
+    assert!(!saved(&files, 0).cheated, "the save loaded is as it was");
 }
 
 /// A table file whose block 35, the time trial's level 3, has rows of 200, 180, 160 ...
@@ -332,9 +428,10 @@ fn a_result_with_cheat_mode_on_skips_the_name_and_leaves_the_table_as_it_was() {
 
     win_time_trial(&mut front, 100, 150);
     assert!(
-        front.typing.is_some(),
-        "the next level's result without cheats enters"
+        front.typing.is_none(),
+        "the game has cheated, so its later results do not enter either"
     );
+    assert_eq!(files.get("data\\hstable"), Some(table()), "not written");
 }
 
 #[test]
@@ -414,7 +511,7 @@ fn a_short_original_save_or_one_of_a_mode_above_5_is_not_imported() {
 fn a_save_of_a_newer_format_shows_no_name_and_loads_nothing() {
     let files = Files::default();
     let mut newer = save_file("LATER", Mode::Future);
-    newer[4] = 2;
+    newer[4] = 3;
     files.put("SAVES\\SLOT5.SAV", newer.clone());
     let mut front = front_with_slots(&files);
     let ((), logs) = logged(|| front.slots(Screen::Load, Screen::CampaignMenu));
@@ -422,7 +519,7 @@ fn a_save_of_a_newer_format_shows_no_name_and_loads_nothing() {
         log.level == tracing::Level::WARN
             && log
                 .field("message")
-                .is_some_and(|message| message.contains("of format 2, and this build reads formats 1 to 1"))
+                .is_some_and(|message| message.contains("of format 3, and this build reads formats 1 to 2"))
     }));
     assert_eq!(slot_name(&front, 116), Vec::<u16>::new());
     click(&mut front, (200, 125 + 26 * 5), 20);
@@ -434,7 +531,7 @@ fn a_save_of_a_newer_format_shows_no_name_and_loads_nothing() {
 fn saving_over_a_refused_save_asks_first_and_no_keeps_its_bytes() {
     let files = Files::default();
     let mut newer = save_file("LATER", Mode::Future);
-    newer[4] = 2;
+    newer[4] = 3;
     let mut damaged = save_file("BROKEN", Mode::Modern);
     *damaged.last_mut().unwrap() ^= 1;
     files.put("SAVES\\SLOT5.SAV", newer.clone());

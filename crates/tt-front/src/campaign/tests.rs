@@ -15,6 +15,15 @@ fn campaign(tough: bool) -> Campaign {
         progress,
         mode: Mode::Medieval,
         name: Name::of(&text("KNIGHTS")),
+        cheated: false,
+    }
+}
+
+/// [`campaign`] after cheat mode has been on in one of its levels.
+fn cheated(tough: bool) -> Campaign {
+    Campaign {
+        cheated: true,
+        ..campaign(tough)
     }
 }
 
@@ -38,10 +47,10 @@ fn header_length() -> usize {
 
 #[test]
 fn a_campaign_comes_back_as_it_was_saved() {
-    for tough in [false, true] {
-        let bytes = campaign(tough).seal().unwrap();
-        assert_eq!(bytes[..6], [&b"OTCS"[..], &[1, 0]].concat());
-        assert_eq!(Campaign::open(&bytes), Ok(campaign(tough)));
+    for saved in [campaign(false), campaign(true), cheated(false), cheated(true)] {
+        let bytes = saved.seal().unwrap();
+        assert_eq!(bytes[..6], [&b"OTCS"[..], &[2, 0]].concat());
+        assert_eq!(Campaign::open(&bytes), Ok(saved));
     }
 }
 
@@ -72,13 +81,13 @@ fn two_saves_that_differ_in_one_value_do_not_line_up() {
 #[test]
 fn a_save_of_a_format_this_build_does_not_read_is_refused_as_another_version() {
     let mut bytes = campaign(false).seal().unwrap();
-    bytes[4] = 2;
+    bytes[4] = 3;
     assert_eq!(
         Campaign::open(&bytes),
         Err(Refused::Format {
-            found: 2,
+            found: 3,
             oldest: 1,
-            newest: 1
+            newest: 2
         })
     );
 }
@@ -120,63 +129,34 @@ fn an_original_save_of_another_size_or_mode_is_not_imported() {
     assert_eq!(Campaign::from_original(&mode_6), Err("mode 6".to_owned()));
 }
 
-/// A made-up format 2 with one value more than format 1, as a build that adds a field would
-/// make it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Format2 {
-    tough: bool,
-    progress: Progress,
-    mode: Mode,
-    name: Name,
-    extra: bool,
-}
-
-impl From<Campaign> for Format2 {
-    fn from(campaign: Campaign) -> Self {
-        let Campaign {
-            tough,
-            progress,
-            mode,
-            name,
-        } = campaign;
-        Self {
-            tough,
-            progress,
-            mode,
-            name,
-            extra: false,
-        }
+/// A save of format 1 of `campaign`, as a build from before cheat mode wrote it.
+fn format_1(campaign: &Campaign) -> Vec<u8> {
+    let Campaign {
+        tough,
+        progress,
+        mode,
+        name,
+        cheated: _,
+    } = campaign.clone();
+    let before = CampaignBeforeCheats {
+        tough,
+        progress,
+        mode,
+        name,
+    };
+    Kind {
+        format: BEFORE_CHEATS,
+        ..CAMPAIGN
     }
-}
-
-/// The kind such a build would have, still reading format 1.
-const NEXT: Kind<0> = Kind {
-    format: 2,
-    oldest: 1,
-    ..CAMPAIGN
-};
-
-/// How such a build would open a save, by its format.
-fn open_format_2(bytes: &[u8]) -> Result<Format2, Refused> {
-    let opened = NEXT.open(bytes)?;
-    match opened.format {
-        1 => opened.decode::<Campaign>().map(Format2::from),
-        _ => opened.decode(),
-    }
+    .seal([], &before)
+    .unwrap()
 }
 
 #[test]
-fn a_build_with_a_format_2_still_loads_a_format_1_save() {
-    let written = campaign(true).seal().unwrap();
-    assert_eq!(open_format_2(&written), Ok(Format2::from(campaign(true))));
-    let newer = Format2 {
-        extra: true,
-        ..Format2::from(campaign(false))
-    };
-    let bytes = NEXT.seal([], &newer).unwrap();
-    assert_eq!(open_format_2(&bytes), Ok(newer));
-    assert!(matches!(
-        Campaign::open(&bytes),
-        Err(Refused::Format { found: 2, .. })
-    ));
+fn a_save_of_format_1_loads_as_a_game_that_has_not_cheated() {
+    for tough in [false, true] {
+        let bytes = format_1(&campaign(tough));
+        assert_eq!(bytes[4..6], [1, 0]);
+        assert_eq!(Campaign::open(&bytes), Ok(campaign(tough)));
+    }
 }

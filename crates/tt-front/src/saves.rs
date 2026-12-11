@@ -89,9 +89,11 @@ impl FrontEnd<'_> {
         }
     }
 
-    /// Loads slot item `index`: whether the game is tough, the progress and the mode from its
-    /// save, then the mode's music (an era's own, or the menus' for training and the time
-    /// trial) and its map. A slot with no save, or one that is refused, does nothing.
+    /// Loads slot item `index`: whether the game is tough, the progress, the mode and whether
+    /// the game has cheated from its save, then the mode's music (an era's own, or the menus'
+    /// for training and the time trial) and its map. A run that forces cheat mode
+    /// ([`FrontEnd::force_cheats`]) leaves the game one that has cheated whatever the save
+    /// holds. A slot with no save, or one that is refused, does nothing.
     pub(crate) fn load(&mut self, index: usize) {
         let Some(slot) = self.slot_of(index) else {
             return;
@@ -102,6 +104,7 @@ impl FrontEnd<'_> {
         self.tough = campaign.tough;
         self.progress = campaign.progress;
         self.mode = campaign.mode;
+        self.cheated = campaign.cheated || self.cheats_forced;
         let music = self.mode.era().map_or(MenuMusic::Menus, MenuMusic::Era);
         self.requests.push(Request::Music(music));
         self.open_map();
@@ -149,8 +152,8 @@ impl FrontEnd<'_> {
 
     /// The end of a save to slot `slot`, item `item`, with `name`. When `entered`, an empty
     /// name becomes "?????" and the slot's save is written with whether the game is tough,
-    /// the progress, the mode and the name. The slot is drawn either way, in the lit style on
-    /// its resting picture.
+    /// the progress, the mode, the name and whether the game has cheated. The slot is drawn
+    /// either way, in the lit style on its resting picture.
     pub(crate) fn end_save(&mut self, item: usize, slot: usize, mut name: Vec<u16>, entered: bool) {
         if entered {
             if length(&name) == 0 {
@@ -161,6 +164,7 @@ impl FrontEnd<'_> {
                 progress: self.progress,
                 mode: self.mode,
                 name: Name::of(&name),
+                cheated: self.cheated,
             };
             self.write_save(slot, &campaign);
         }

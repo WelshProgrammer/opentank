@@ -453,7 +453,8 @@ impl FrontEnd<'_> {
     /// Back to the menus after a level, at `now` milliseconds. On a win the era's movie plays
     /// when one is due, then by mode comes the high score table (the time trial, whose result
     /// it enters), training's next map or the score sheet. After a loss or a quit, the mode's
-    /// map comes back as it was.
+    /// map comes back as it was. A level that ended in cheat mode, won or not, leaves the game
+    /// one that has cheated.
     pub fn after_level(&mut self, end: LevelEnd, now: u64) {
         self.now = now;
         self.start = false;
@@ -462,7 +463,7 @@ impl FrontEnd<'_> {
             self.era_movie = end.era_movie;
         }
         self.won = end.won;
-        self.cheated = end.cheated;
+        self.cheated |= end.cheated;
         self.result = (end.score, crate::scores::Time::of_clock(end.clock));
         if !end.won {
             self.open_map();

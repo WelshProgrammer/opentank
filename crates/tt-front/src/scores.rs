@@ -207,8 +207,8 @@ impl FrontEnd<'_> {
     /// level or in view mode, where the score is 0. A time trial win goes by time and score,
     /// anything else by score alone. A row that takes the result gets the score and then the
     /// time, the table drawn after each, and `true` comes back while its name is typed.
-    /// Otherwise the table is drawn unchanged, as it is for a result played with cheat mode
-    /// on, which the original does not have.
+    /// Otherwise the table is drawn unchanged, as it is for a result of a game that has
+    /// cheated, which the original has no way to.
     pub(crate) fn enter_result(&mut self) -> bool {
         if !self.won && !self.view_only {
             return false;
