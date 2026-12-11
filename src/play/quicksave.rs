@@ -361,7 +361,8 @@ impl Game<'_> {
     /// frame. The panel is drawn whole from the loaded world ([`Seat::show_loaded`]), showing
     /// what it showed at the save, radar clock included. The world's own whole-screen redraw
     /// is skipped because it steps the liquids' animation, so the level plays on exactly as it
-    /// did after the save. Cheat mode is as saved, or on when this run has `--cheats`.
+    /// did after the save. Cheat mode is as saved, or on when the run turns it on in every
+    /// level it starts.
     pub(super) fn load(&mut self, state: State, seat: &mut impl Seat) {
         let State {
             world,

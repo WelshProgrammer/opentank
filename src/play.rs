@@ -274,7 +274,9 @@ struct Carried {
     /// Standard or tough: `--tough`'s for a level started at once, and the front end's for a
     /// level it starts.
     setting: Setting,
-    /// `--cheats`: cheat mode is turned on as each level starts, and in a quicksave loaded.
+    /// Cheat mode is turned on as each level starts, and in a quicksave loaded: the run has
+    /// `--cheats`, which the front end's game takes as having cheated, or that game has
+    /// cheated.
     cheats: bool,
 }
 

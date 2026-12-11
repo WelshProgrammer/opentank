@@ -333,6 +333,9 @@ impl ScreenSpan {
 /// sound at once and saves the settings ([`config::save`]). Without the window's focus no
 /// pass runs and nothing is drawn, as in the original, with two exceptions: the score sheet
 /// keeps counting, and the sound plays on. A level's options screen hands its changes back.
+/// A run with `--cheats` forces cheat mode on the front end's game
+/// ([`FrontEnd::force_cheats`]), and a level starts in cheat mode when the game has cheated
+/// ([`FrontEnd::has_cheated`]).
 ///
 /// # Errors
 ///
@@ -356,6 +359,9 @@ pub fn run(session: &mut Session<'_, '_>, limit: Option<u64>) -> Result<(), Box<
     let config = sound_config(session.audio.settings());
     let mut front = FrontEnd::new(assets, colours, config, Box::new(files), 0);
     front.set_choices(options::choices(&session.options, session.window));
+    if session.carried.cheats {
+        front.force_cheats();
+    }
     let mut reading = Reading::default();
     show_pointer(session, false);
     let mut quit = false;
@@ -403,6 +409,7 @@ pub fn run(session: &mut Session<'_, '_>, limit: Option<u64>) -> Result<(), Box<
                 reading.queue.clear();
                 let remaining = limit.map(|limit| limit.saturating_sub(run));
                 session.carried.setting = Setting::of_tough(front.is_tough());
+                session.carried.cheats = front.has_cheated();
                 let played = session.play_level(index, remaining, None)?;
                 run += played.steps;
                 if played.stopped {

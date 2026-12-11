@@ -479,8 +479,8 @@ and some toggle, they will show ON or OFF as you do.
 | Power-up                        | Your selected tanks get a damage boost                               |
 | Shield                          | Your selected tanks get a shield                                     |
 
-Cheat mode is remembered forever: a game saved with cheats loads with cheats, even without
-`--cheats` parameter being given. A level won with cheats still give you a score sheet, but won't
+Cheat mode is remembered forever: a game saved with cheats, quicksave or campaign slot, loads
+with cheats, even without `--cheats` parameter being given. A level won with cheats still give you a score sheet, but won't
 be recorded in the high score table.
 
 Cheats marked with a `*` can cause unintended side effects.

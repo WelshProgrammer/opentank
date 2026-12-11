@@ -19,10 +19,14 @@ use crate::{Mode, Progress};
 /// field means a new format, whose loader turns a save of an older one into the newest.
 const CAMPAIGN: Kind<0> = Kind {
     magic: *b"OTCS",
-    format: 1,
-    oldest: 1,
+    format: 2,
+    oldest: BEFORE_CHEATS,
     compressed: false,
 };
+
+/// The format of a campaign save from before cheat mode, which holds a
+/// [`CampaignBeforeCheats`].
+const BEFORE_CHEATS: u16 = 1;
 
 /// The most characters a save's name holds, as the original's layout keeps them.
 pub(crate) const NAME_CHARACTERS: usize = 20;
@@ -45,14 +49,42 @@ pub(crate) fn original_file(slot: usize) -> String {
     format!("SAVES\\SAVE.00{slot}")
 }
 
-/// What a campaign save holds, format 1: whether the game is tough, the progress in each mode,
-/// the mode and the slot's name.
+/// What a campaign save holds: whether the game is tough, the progress in each mode, the
+/// mode, the slot's name and whether cheat mode has been on in a level of the game.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Campaign {
     pub(crate) tough: bool,
     pub(crate) progress: Progress,
     pub(crate) mode: Mode,
     pub(crate) name: Name,
+    pub(crate) cheated: bool,
+}
+
+/// What a campaign save of format 1 holds: format 2's campaign without whether it cheated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct CampaignBeforeCheats {
+    tough: bool,
+    progress: Progress,
+    mode: Mode,
+    name: Name,
+}
+
+impl From<CampaignBeforeCheats> for Campaign {
+    fn from(before: CampaignBeforeCheats) -> Self {
+        let CampaignBeforeCheats {
+            tough,
+            progress,
+            mode,
+            name,
+        } = before;
+        Self {
+            tough,
+            progress,
+            mode,
+            name,
+            cheated: false,
+        }
+    }
 }
 
 /// A save's name: up to 20 characters of 16 bits, none of them 0.
@@ -103,7 +135,8 @@ impl Campaign {
         CAMPAIGN.seal([], self)
     }
 
-    /// The campaign of save `bytes`, logging the version of the engine that wrote it.
+    /// The campaign of save `bytes`, logging the version of the engine that wrote it. A save
+    /// of format 1 gives a game that has not cheated.
     ///
     /// # Errors
     ///
@@ -112,11 +145,15 @@ impl Campaign {
     pub(crate) fn open(bytes: &[u8]) -> Result<Self, Refused> {
         let opened = CAMPAIGN.open(bytes)?;
         tracing::debug!("the save was written by opentank {}", opened.engine);
-        opened.decode()
+        match opened.format {
+            BEFORE_CHEATS => opened.decode::<CampaignBeforeCheats>().map(Into::into),
+            _ => opened.decode(),
+        }
     }
 
     /// The campaign of `bytes`, a save in the original's layout: 72 bytes, the tough byte
-    /// tough when not 0, and a mode from 0 to 5. The name ends at its first 0.
+    /// tough when not 0, and a mode from 0 to 5. The name ends at its first 0. The original
+    /// has no cheat mode, so the game has not cheated.
     ///
     /// # Errors
     ///
@@ -139,6 +176,7 @@ impl Campaign {
             progress: Progress::from_bytes(&records),
             mode,
             name: Name::of(&name),
+            cheated: false,
         })
     }
 }
