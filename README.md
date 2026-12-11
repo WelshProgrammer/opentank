@@ -16,6 +16,21 @@ intended the game to have network play (powered by DirectX's DirectPlay): there 
 assets, text and code snippets that strongly point to its inclusion, but it was either cut from the
 final build or abandoned during development, possibly due to time constraints.
 
+## Screenshots
+
+| | |
+|---|---|
+| ![The Tanktics main menu](res/sshots/MainMenu.png) | ![The campaign menu with the pointer over the Stone Age button](res/sshots/CampaignMenu.png) |
+| The main menu | The campaign menu |
+| ![Two tanks and a Part-o-Matic at the start of the first Stone Age level](res/sshots/StoneAge1.png) | ![The crane over a wood full of switches at the start of a Time Trial](res/sshots/TimeTrial.png) |
+| The first Stone Age level | A Time Trial |
+| ![A receiver in the snow, seen from further out than the original allowed](res/sshots/Zoom.png) | ![The game options, with the window, scaling and zoom settings](res/sshots/Options.png) |
+| Zoomed out with the mouse wheel | The game options |
+
+![A level filling a 4K widescreen window, with the sidebar down the left](res/sshots/HighRes.png)
+
+On a big screen opentank shows more of the battlefield.
+
 ## What you need
 
 - An image of the Tanktics retail CD: an Alcohol 120% `.mds` with its `.mdf`, or a `.cue` sheet with
