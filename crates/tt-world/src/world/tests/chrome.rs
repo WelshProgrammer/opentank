@@ -71,7 +71,7 @@ fn wheels_part(world: &World) -> Part {
 }
 
 #[test]
-fn a_shield_spreads_over_a_part_of_the_keyboard_players_era_while_it_is_in_view() {
+fn a_shield_spreads_over_a_part_of_the_keyboard_players_era_in_view_or_not() {
     let pack = faced();
     let (mut world, tables) = (wheels_in(Liquid::Water, LOOSE, &[DRY], &pack), pack.tables());
     assert_eq!(covered(&world, 0), None);
@@ -79,14 +79,8 @@ fn a_shield_spreads_over_a_part_of_the_keyboard_players_era_while_it_is_in_view(
     assert_eq!(covered(&world, 0), Some(0), "animation 0 starts at no faces");
 
     world.drawing_pass(&tables, &ELSEWHERE);
-    assert_eq!(
-        covered(&world, 0),
-        Some(0),
-        "out of view the animation holds its frame"
-    );
+    assert_eq!(covered(&world, 0), Some(1), "out of view the animation steps too");
     let view = view_on(&world, 0);
-    world.drawing_pass(&tables, &view);
-    assert_eq!(covered(&world, 0), Some(1));
     for _ in 0..7 {
         world.drawing_pass(&tables, &view);
     }
@@ -203,7 +197,7 @@ fn a_bubbles_model_starts_the_spread_and_is_drawn_see_through() {
 }
 
 #[test]
-fn an_effects_chrome_steps_while_its_model_is_in_view() {
+fn a_kept_effects_chrome_steps_in_view_or_not() {
     let pack = faced();
     let (mut world, tables) = (wheels_in(Liquid::Water, LOOSE, &[DRY], &pack), pack.tables());
     let view = view_on(&world, 0);
@@ -219,9 +213,9 @@ fn an_effects_chrome_steps_while_its_model_is_in_view() {
     let covered = |world: &World| world.effects().get(copy).unwrap().retexture.covered();
     assert_eq!(covered(&world), Some(0));
     world.drawing_pass(&tables, &ELSEWHERE);
-    assert_eq!(covered(&world), Some(0), "out of view it holds its frame");
+    assert_eq!(covered(&world), Some(1), "out of view it steps too");
     world.drawing_pass(&tables, &view);
-    assert_eq!(covered(&world), Some(1));
+    assert_eq!(covered(&world), Some(2));
 }
 
 #[test]

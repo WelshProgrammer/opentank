@@ -10,10 +10,9 @@ impl World {
     /// What drawing a frame changes in the world, run once after each step with the frame's
     /// map view.
     ///
-    /// A shown object in view and drawn as a model steps its chrome animation, so the
-    /// chrome of an object out of view holds its frame. An effect out of view is queued to
-    /// be freed unless it is [`EffectFlags::KEPT_OUT_OF_VIEW`], and one in view steps its
-    /// chrome as an object does.
+    /// A shown object drawn as a model steps its chrome animation, in view or not. An effect
+    /// out of view is queued to be freed unless it is [`EffectFlags::KEPT_OUT_OF_VIEW`], and
+    /// one that stays steps its chrome as an object does.
     pub fn drawing_pass(&mut self, tables: &Tables<'_>, view: &MapView) {
         self.instance_pass(tables, *view);
     }
@@ -34,8 +33,7 @@ impl World {
             let Some(number) = object.model.filter(|_| !object.gone && !object.hidden) else {
                 continue;
             };
-            let drawn_as_model = tables.pictures.of_type(number).is_none();
-            if drawn_as_model && view.sees(side, object.world.translation(), radius(number)) {
+            if tables.pictures.of_type(number).is_none() {
                 self.step_chrome(index, tables);
             }
         }
@@ -50,7 +48,7 @@ impl World {
             let faces = effect.faces(tables.models);
             if !kept && !seen {
                 self.sim.effects.queue(number);
-            } else if seen && drawn_as_model {
+            } else if drawn_as_model {
                 self.change_effect(number, |effect| effect.retexture.step(faces));
             }
         }
