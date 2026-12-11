@@ -1,0 +1,53 @@
+---
+source: crates/tt-formats/src/level/tests.rs
+expression: "water.systems[0]"
+---
+[
+    Pool {
+        link: -1,
+        level: 5,
+        beside: 0,
+        bounds: Bounds {
+            min_x: 1,
+            max_x: 2,
+            min_y: 1,
+            max_y: 2,
+        },
+        liquid: Water,
+        edges: [
+            GridPosition {
+                x: 1,
+                y: 1,
+            },
+            GridPosition {
+                x: 2,
+                y: 1,
+            },
+        ],
+        cells: [
+            GridPosition {
+                x: 1,
+                y: 2,
+            },
+        ],
+    },
+    Pool {
+        link: 0,
+        level: 4,
+        beside: 0,
+        bounds: Bounds {
+            min_x: 2,
+            max_x: 2,
+            min_y: 2,
+            max_y: 2,
+        },
+        liquid: Quicksand,
+        edges: [
+            GridPosition {
+                x: 2,
+                y: 2,
+            },
+        ],
+        cells: [],
+    },
+]

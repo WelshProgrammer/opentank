@@ -1,0 +1,14 @@
+[package]
+name = "tt-platform"
+description = "A thin safe layer over SDL3: a window that shows a picture of palette indices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sdl3-sys = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,94 @@
+---
+source: crates/tt-formats/src/level/tests.rs
+expression: "(level.aliases, level.tank_types, level.triggers)"
+---
+(
+    [
+        Alias {
+            name: "boulder",
+            number: 3,
+        },
+        Alias {
+            name: "sheep1",
+            number: 70000,
+        },
+    ],
+    [
+        TankType {
+            parts: [
+                Wheels(
+                    WheelNumber(
+                        4,
+                    ),
+                ),
+                Engine(
+                    EngineNumber(
+                        3,
+                    ),
+                ),
+                Weapon(
+                    WeaponNumber(
+                        19,
+                    ),
+                ),
+                Radar(
+                    0,
+                ),
+            ],
+        },
+        TankType {
+            parts: [],
+        },
+    ],
+    [
+        Trigger {
+            id: 10,
+            mode: All,
+            conditions: [
+                Condition {
+                    negated: false,
+                    kind: Condition5,
+                    arguments: [
+                        Argument {
+                            kind: Number,
+                            value: 100,
+                        },
+                        Argument {
+                            kind: Type7,
+                            value: 7,
+                        },
+                    ],
+                },
+                Condition {
+                    negated: true,
+                    kind: ObjectNearPoint,
+                    arguments: [],
+                },
+            ],
+            actions: [
+                Action {
+                    kind: PlaySample,
+                    arguments: [
+                        Argument {
+                            kind: Variable,
+                            value: 12,
+                        },
+                    ],
+                },
+            ],
+            second_actions: [],
+        },
+        Trigger {
+            id: 11,
+            mode: Any,
+            conditions: [],
+            actions: [],
+            second_actions: [
+                Action {
+                    kind: DestroyObject,
+                    arguments: [],
+                },
+            ],
+        },
+    ],
+)

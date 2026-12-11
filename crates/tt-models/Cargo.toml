@@ -1,0 +1,21 @@
+[package]
+name = "tt-models"
+description = "The Tanktics 3D models: from a model to sorted polygons and their pixels"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+tt-formats = { workspace = true }
+tt-maths = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tt-disc = { workspace = true, features = ["test-support"] }
+tt-formats = { workspace = true, features = ["test-support"] }
+sha2 = { workspace = true }
+
+[lints]
+workspace = true

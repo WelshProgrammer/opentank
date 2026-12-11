@@ -1,0 +1,107 @@
+---
+source: crates/tt-formats/src/level/tests.rs
+expression: "(objects.loose_parts(), objects.cranes(), objects.tanks(),\nobjects.tank_parts(), objects.terrain_sprites(),)"
+---
+(
+    [
+        LoosePart {
+            flags: 9,
+            part_bits: 7,
+            placement: Placement {
+                position: [
+                    3,
+                    0.5,
+                    -1,
+                ],
+                turn: StoredTurn {
+                    order: Yxy,
+                    angles: [
+                        1,
+                        2,
+                        3,
+                    ],
+                },
+            },
+            part: Radar(
+                0,
+            ),
+        },
+        LoosePart {
+            flags: 9,
+            part_bits: 7,
+            placement: Placement {
+                position: [
+                    3,
+                    0.5,
+                    -1,
+                ],
+                turn: StoredTurn {
+                    order: Yxy,
+                    angles: [
+                        1,
+                        2,
+                        3,
+                    ],
+                },
+            },
+            part: Radar(
+                1,
+            ),
+        },
+    ],
+    [
+        Crane {
+            position: [
+                5,
+                1.5,
+                9,
+            ],
+            owner: 6,
+        },
+    ],
+    [
+        Tank {
+            flags: 0,
+            placement: Placement {
+                position: [
+                    0,
+                    0,
+                    0,
+                ],
+                turn: StoredTurn {
+                    order: Zyx,
+                    angles: [
+                        0,
+                        0,
+                        0,
+                    ],
+                },
+            },
+            part_count: 2,
+        },
+    ],
+    [
+        TankPart {
+            kind: 2,
+            number: 40,
+        },
+        TankPart {
+            kind: 2,
+            number: 41,
+        },
+    ],
+    [
+        TerrainSprite {
+            x: 1,
+            y: 2,
+            unused_4: 17,
+            sprite_type: 16,
+        },
+        TerrainSprite {
+            x: 300,
+            y: 2,
+            unused_4: 17,
+            sprite_type: 122,
+        },
+    ],
+)

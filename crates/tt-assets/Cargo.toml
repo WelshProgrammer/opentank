@@ -1,0 +1,27 @@
+[package]
+name = "tt-assets"
+description = "Unpacks the Tanktics CD image into the files the engine plays from"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tt-disc = { workspace = true }
+tt-formats = { workspace = true }
+flacenc = { workspace = true }
+flate2 = { workspace = true }
+rayon = { workspace = true }
+rustls = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+ureq = { workspace = true }
+
+[dev-dependencies]
+tt-disc = { workspace = true, features = ["test-support"] }
+tt-formats = { workspace = true, features = ["test-support"] }
+claxon = { workspace = true }
+insta = { workspace = true }
+
+[lints]
+workspace = true

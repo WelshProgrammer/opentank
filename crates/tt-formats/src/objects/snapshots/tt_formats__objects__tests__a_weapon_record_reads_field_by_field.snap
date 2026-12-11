@@ -1,0 +1,25 @@
+---
+source: crates/tt-formats/src/objects/tests.rs
+expression: "weapons.records()[0]"
+---
+WeaponRecord {
+    shortest_range: 1,
+    longest_range: 18,
+    aiming_arc: 100,
+    turning_rate: 20,
+    steepest_climb: 512,
+    animations: [
+        4103,
+        8201,
+    ],
+    materials: [
+        3,
+        4,
+    ],
+    load: 1,
+    flags: WeaponFlags(
+        SOUND_PER_BURST | FIRST_ANIMATION | SECOND_ANIMATION | FIRST_MATERIAL | SECOND_MATERIAL,
+    ),
+    sound_sample: 5,
+    sound_bank: 2,
+}

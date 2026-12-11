@@ -1,0 +1,17 @@
+[package]
+name = "tt-maths"
+description = "The arithmetic of Tanktics: its matrices, turns and float roundings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+tt-formats = { workspace = true }
+
+[dev-dependencies]
+tt-formats = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

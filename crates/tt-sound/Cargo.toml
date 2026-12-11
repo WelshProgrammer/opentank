@@ -1,0 +1,23 @@
+[package]
+name = "tt-sound"
+description = "The sound of a Tanktics level: which samples play, how loud and to which side, and the mixer that makes frames of them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tt-formats = { workspace = true }
+tt-world = { workspace = true }
+bitflags = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tt-disc = { workspace = true, features = ["test-support"] }
+tt-formats = { workspace = true, features = ["test-support"] }
+tt-map = { workspace = true }
+tt-random = { workspace = true }
+
+[lints]
+workspace = true
