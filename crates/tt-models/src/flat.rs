@@ -313,16 +313,26 @@ pub(crate) fn draw(
     Ok(())
 }
 
+/// The rows down and the columns right that a word of the heat haze's page stands for, on a
+/// surface of any width.
+fn haze_offset(word: i16) -> (i64, i64) {
+    let width = i64::from(Surface::GAME_WIDTH);
+    let word = i64::from(word);
+    let rows = (word + width / 2).div_euclid(width);
+    (rows, word - rows * width)
+}
+
 /// Moves what the surface holds under a picture, as the original does for the
 /// heat haze. The rectangle `from` to `to` of `page` has its middle at `middle` and is cut
 /// to `clip` and to the surface as any picture is.
 ///
 /// Only the first half of each row's columns left after the cut, rounded down, changes. Each
-/// such pixel takes the value W pixels on from itself, counting through the surface's rows
-/// from the top, so W = k × width + c is c columns right and k rows down. W is a signed 16-bit
-/// word, low byte first, read from the page at the row's v and at a u that starts at the
-/// rectangle's first column, moved on by the columns cut, and gains 2 a pixel. Every pixel is
-/// read before any is written.
+/// such pixel takes the value c columns right and k rows down from itself, which its word W
+/// of the page gives as W = k × [`Surface::GAME_WIDTH`] + c with k the nearest whole number:
+/// the page counts in pixels of the original's surface, and a wider surface keeps the same
+/// rows and columns. W is a signed 16-bit word, low byte first, read from the page at the
+/// row's v and at a u that starts at the rectangle's first column, moved on by the columns
+/// cut, and gains 2 a pixel. Every pixel is read before any is written.
 ///
 /// Where the original reads past its buffer, the surface or the page, this differs: with one
 /// column left nothing is drawn, a W that leads off the surface leaves the pixel as it is, and
@@ -349,7 +359,8 @@ pub(crate) fn displace(
     for row in area.rows.clone() {
         let words = area.words(page, row).take(moved);
         for (pixel, word) in (first_of(row)..).zip(words) {
-            let from = usize::try_from(pixel + i64::from(word)).ok();
+            let (rows, columns) = haze_offset(word);
+            let from = usize::try_from(pixel + rows * width + columns).ok();
             values.push(from.and_then(|from| surface.pixels().get(from)).copied());
         }
     }

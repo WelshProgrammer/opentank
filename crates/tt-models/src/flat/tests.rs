@@ -385,6 +385,34 @@ fn a_word_of_the_heat_haze_at_the_end_of_a_row_takes_its_high_byte_from_the_next
 }
 
 #[test]
+fn the_heat_haze_moves_by_the_same_rows_and_columns_on_a_wider_surface() {
+    let width = Surface::GAME_WIDTH + 70;
+    let mut surface = Surface::new(width, SIDE);
+    let value =
+        |at: usize| u8::try_from(at / usize::from(width) * 16 + at % usize::from(width) % 16).unwrap();
+    for (at, pixel) in surface.pixels_mut().iter_mut().enumerate() {
+        *pixel = value(at);
+    }
+    let row = i16::try_from(Surface::GAME_WIDTH).unwrap();
+    let page = page_of(&[(10, 21, row + 1), (12, 21, -row - 1), (14, 21, 2 * row - 3)]);
+    let texels = [Texel { u: 10, v: 20 }, Texel { u: 17, v: 21 }];
+    displace(&mut surface, None, &page, Vertex { x: 8, y: 8 }, texels).unwrap();
+    let changed: Vec<_> = surface
+        .pixels()
+        .iter()
+        .enumerate()
+        .filter(|(at, pixel)| **pixel != value(*at))
+        .map(|(at, pixel)| (at % usize::from(width), at / usize::from(width), *pixel))
+        .collect();
+    assert_eq!(
+        changed,
+        [(4, 8, 149), (5, 8, 116), (6, 8, 163)],
+        "a row down and a column right, a row up and a column left, and two rows down and \
+         three columns left"
+    );
+}
+
+#[test]
 fn a_picture_goes_onto_a_list_as_one_record_keyed_by_its_position() {
     let item = text(|_| 2, |number| [u16::from(number), 40, 6, 9]);
     let table = PictureTable::parse(&item).unwrap();
