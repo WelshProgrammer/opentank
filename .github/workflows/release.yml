@@ -1,0 +1,167 @@
+# Builds the release packages. A tag that starts with "v" and a digit, such as v0.1.0, builds
+# them and publishes a GitHub release with the files and their SHA256SUMS: the tag without its
+# "v" is the version, in the files' names and in the binary, which takes it from
+# OPENTANK_VERSION. A tag with a suffix, such as v0.1.0-rc1, publishes a pre-release. Running
+# the workflow by hand builds the same packages as <version>-dev.<commit> and keeps them as the
+# run's artifacts for a week, publishing nothing. scripts/version.sh prints the version.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        run: echo "version=$(scripts/version.sh)" >> "$GITHUB_OUTPUT"
+
+  # A tar.gz with an install.sh, and a deb. The binary is linked against glibc 2.28 with
+  # cargo-zigbuild, so it starts on Debian 10, RHEL 8, Ubuntu 18.10 and anything newer. SDL is
+  # linked in.
+  package-linux:
+    needs: version
+    runs-on: ubuntu-24.04
+    container: rust:1.100-bookworm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install SDL's build dependencies, cargo-zigbuild and zig
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends cmake ninja-build pkg-config python3-venv \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libxfixes-dev \
+            libwayland-dev libxkbcommon-dev libdecor-0-dev libegl-dev libgles-dev libdrm-dev libgbm-dev \
+            libudev-dev libdbus-1-dev libasound2-dev libpulse-dev libpipewire-0.3-dev
+          python3 -m venv /opt/zig
+          /opt/zig/bin/pip install --quiet cargo-zigbuild==0.24.1 ziglang==0.17.1
+          echo /opt/zig/bin >> "$GITHUB_PATH"
+      - name: Build and package
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: packaging/linux/package.sh "$VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  # The package's folder is kept beside the zip for installer-windows.
+  package-windows:
+    needs: version
+    runs-on: windows-2022
+    env:
+      OPENTANK_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the Rust toolchain rust-toolchain.toml names
+        run: rustup toolchain install
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package
+        run: |
+          $version = $env:OPENTANK_VERSION
+          $built = & target/release/opentank.exe --version
+          if ($built -ne "opentank $version") { throw "the binary built is '$built', and the release is $version" }
+          $name = "opentank-$version-windows-x86_64"
+          New-Item -ItemType Directory -Force "dist/$name" | Out-Null
+          Copy-Item target/release/opentank.exe, MANUAL.md, CREDITS.md "dist/$name/"
+          Copy-Item LICENSE "dist/$name/LICENSE.txt"
+          Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # The Windows installer, built with NSIS on Linux from package-windows' folder.
+  installer-windows:
+    needs: [version, package-windows]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+          path: dist/
+      - name: Install NSIS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends nsis
+      - name: Build the installer
+        run: |
+          name=opentank-$VERSION-windows-x86_64
+          makensis -V2 -DVERSION="$VERSION" -DPAYLOAD="$PWD/dist/$name" \
+            -DOUTFILE="$PWD/dist/$name-setup.exe" -DICON="$PWD/res/icons/OTNK.ico" \
+            packaging/windows/opentank.nsi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-setup
+          path: dist/*-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  # Left out until the package has been tried on a Mac. With the repository variable
+  # MACOS_PACKAGE set to 1 this job joins the others.
+  package-macos:
+    if: vars.MACOS_PACKAGE == '1'
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the Rust toolchain rust-toolchain.toml names, and Ninja
+        run: |
+          rustup toolchain install
+          brew install ninja
+      - name: Build and package
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: scripts/package-macos.sh "$VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  # Publishes the release that holds the packages. The tag's version, less anything after a
+  # "-", must be the one in Cargo.toml.
+  release:
+    if: >-
+      ${{ !cancelled() && github.ref_type == 'tag'
+      && needs.package-linux.result == 'success'
+      && needs.package-windows.result == 'success'
+      && needs.installer-windows.result == 'success'
+      && (needs.package-macos.result == 'success' || needs.package-macos.result == 'skipped') }}
+    needs: [package-linux, package-windows, installer-windows, package-macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist/
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release.sh

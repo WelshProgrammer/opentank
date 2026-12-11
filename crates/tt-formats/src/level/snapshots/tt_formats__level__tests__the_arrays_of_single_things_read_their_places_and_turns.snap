@@ -1,0 +1,118 @@
+---
+source: crates/tt-formats/src/level/tests.rs
+expression: "(objects.boulders_and_sheep().collect::<Vec<_>>(),\nobjects.walls().collect::<Vec<_>>(), objects.crates().collect::<Vec<_>>(),\nobjects.transmitters_and_receivers().collect::<Vec<_>>(),)"
+---
+(
+    [
+        Placed {
+            flags: 8193,
+            placement: Placement {
+                position: [
+                    2,
+                    0.25,
+                    7,
+                ],
+                turn: StoredTurn {
+                    order: Zxy,
+                    angles: [
+                        10,
+                        -1,
+                        1024,
+                    ],
+                },
+            },
+            kind: 0,
+            number: 0,
+            sheep_start: 0,
+        },
+        Placed {
+            flags: 0,
+            placement: Placement {
+                position: [
+                    2,
+                    0.25,
+                    7,
+                ],
+                turn: StoredTurn {
+                    order: Zxy,
+                    angles: [
+                        10,
+                        -1,
+                        1024,
+                    ],
+                },
+            },
+            kind: 0,
+            number: 4,
+            sheep_start: 513,
+        },
+    ],
+    [
+        Placed {
+            flags: 0,
+            placement: Placement {
+                position: [
+                    2,
+                    0.25,
+                    7,
+                ],
+                turn: StoredTurn {
+                    order: Zxy,
+                    angles: [
+                        10,
+                        -1,
+                        1024,
+                    ],
+                },
+            },
+            kind: 3,
+            number: 1,
+            sheep_start: 0,
+        },
+    ],
+    [
+        Placed {
+            flags: 0,
+            placement: Placement {
+                position: [
+                    2,
+                    0.25,
+                    7,
+                ],
+                turn: StoredTurn {
+                    order: Zxy,
+                    angles: [
+                        10,
+                        -1,
+                        1024,
+                    ],
+                },
+            },
+            kind: 1,
+            number: 0,
+            sheep_start: 0,
+        },
+    ],
+    [
+        TransmitterOrReceiver {
+            placement: Placement {
+                position: [
+                    2,
+                    0.25,
+                    7,
+                ],
+                turn: StoredTurn {
+                    order: Zxy,
+                    angles: [
+                        10,
+                        -1,
+                        1024,
+                    ],
+                },
+            },
+            receiver: 0,
+            starts_closed: 9,
+            era: 2,
+        },
+    ],
+)

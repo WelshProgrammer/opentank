@@ -1,0 +1,25 @@
+[package]
+name = "tt-render"
+description = "Drawing a Tanktics level: the ground of its map, the models of its objects and the picture that reaches the screen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tt-formats = { workspace = true }
+tt-map = { workspace = true }
+tt-models = { workspace = true }
+tt-world = { workspace = true }
+bitflags = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tt-disc = { workspace = true, features = ["test-support"] }
+tt-formats = { workspace = true, features = ["test-support"] }
+tt-random = { workspace = true }
+sha2 = { workspace = true }
+
+[lints]
+workspace = true

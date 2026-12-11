@@ -1,0 +1,133 @@
+[package]
+name = "opentank"
+description = "A modern engine for Tanktics, written in Rust"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tt-assets = { workspace = true }
+tt-disc = { workspace = true }
+tt-formats = { workspace = true }
+tt-front = { workspace = true }
+tt-map = { workspace = true }
+tt-models = { workspace = true }
+tt-platform = { workspace = true }
+tt-random = { workspace = true }
+tt-render = { workspace = true }
+tt-sound = { workspace = true }
+tt-world = { workspace = true }
+bitflags = { workspace = true }
+clap = { workspace = true }
+claxon = { workspace = true }
+flate2 = { workspace = true }
+indicatif = { workspace = true }
+postcard = { workspace = true }
+serde = { workspace = true }
+toml_edit = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+zune-core = { workspace = true }
+zune-jpeg = { workspace = true }
+
+[features]
+# `opentank model` and `opentank play`, with its level argument, `--steps`, `--view` and
+# `--tough`.
+dev = []
+
+[dev-dependencies]
+tt-disc = { workspace = true, features = ["test-support"] }
+tt-formats = { workspace = true, features = ["test-support"] }
+tt-world = { workspace = true, features = ["test-support"] }
+jpeg-encoder = { workspace = true }
+sha2 = { workspace = true }
+
+[lints]
+workspace = true
+
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+rust-version = "1.100"
+
+[workspace.dependencies]
+tt-assets = { path = "crates/tt-assets" }
+tt-disc = { path = "crates/tt-disc" }
+tt-formats = { path = "crates/tt-formats" }
+tt-front = { path = "crates/tt-front" }
+tt-map = { path = "crates/tt-map" }
+tt-maths = { path = "crates/tt-maths" }
+tt-models = { path = "crates/tt-models" }
+tt-platform = { path = "crates/tt-platform" }
+tt-random = { path = "crates/tt-random" }
+tt-render = { path = "crates/tt-render" }
+tt-sound = { path = "crates/tt-sound" }
+tt-world = { path = "crates/tt-world" }
+
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = [
+    "ansi",
+    "env-filter",
+    "fmt",
+    "std",
+    "tracing-log",
+] }
+indicatif = "0.18"
+sha2 = "0.11.1"
+flate2 = "1.1"
+md-5 = "0.11"
+bitflags = { version = "2.13", features = ["serde"] }
+rayon = "1.12"
+flacenc = { version = "0.5.1", default-features = false }
+claxon = "0.4.3"
+insta = "1.49"
+sdl3-sys = { version = "0.7.2", default-features = false, features = ["build-from-source-static"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+zune-jpeg = "0.5.15"
+zune-core = "0.5.1"
+jpeg-encoder = "0.7.1"
+toml_edit = "0.25"
+serde = { version = "1.0.229", features = ["derive"] }
+postcard = { version = "1.1.3", default-features = false, features = ["use-std"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+# An unpack inflates 70 MB of cabinet, hashes its files and encodes 380 MB of audio as FLAC, and the
+# tests decode the audio again. Unoptimised, these make a debug build many times slower over the retail CD.
+[profile.dev.package.flacenc]
+opt-level = 3
+
+[profile.dev.package.claxon]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.md-5]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+# The tests over the retail CD play levels through, and unoptimised they take ten minutes where an
+# optimised build takes under four. A test build keeps a dev build's overflow checks and debug assertions.
+[profile.test]
+opt-level = 2

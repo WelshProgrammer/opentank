@@ -1,0 +1,9 @@
+---
+source: crates/tt-map/src/shape/tests.rs
+expression: shapes(&ridge)
+---
+44 32  0  0  0
+31 43 32  0  0
+ 0 31 43 32  0
+ 0  0 31 43 32
+ 0  0  0 31 43

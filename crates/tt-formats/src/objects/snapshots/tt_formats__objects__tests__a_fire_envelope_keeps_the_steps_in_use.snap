@@ -1,0 +1,20 @@
+---
+source: crates/tt-formats/src/objects/tests.rs
+expression: "envelopes.records()[0]"
+---
+FireEnvelope {
+    steps: [
+        FireStep {
+            firing: false,
+            length: 2,
+        },
+        FireStep {
+            firing: true,
+            length: 1,
+        },
+        FireStep {
+            firing: false,
+            length: 77,
+        },
+    ],
+}

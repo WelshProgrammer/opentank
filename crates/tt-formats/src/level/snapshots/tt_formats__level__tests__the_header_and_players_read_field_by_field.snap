@@ -1,0 +1,21 @@
+---
+source: crates/tt-formats/src/level/tests.rs
+expression: level.header
+---
+Header {
+    era: Medieval,
+    model_era: Medieval,
+    panel_era: Medieval,
+    liquids: [
+        true,
+        false,
+        true,
+        false,
+        false,
+        true,
+        false,
+    ],
+    map_size: 4,
+    byte_11: 4,
+    player_count: 2,
+}

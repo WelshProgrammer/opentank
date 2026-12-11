@@ -1,0 +1,81 @@
+# Checks every pull request and every push to main: the formatting, the length of each Rust
+# file, clippy, the docs and the tests, with and without the dev feature. None of it needs
+# game data: the tests that read the real disc are ignored.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    runs-on: ubuntu-24.04
+    container: rust:1.100-bookworm
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fmt --all --check
+
+  file-length:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust files stay under 1,000 lines
+        run: |
+          long=$(find crates src -name '*.rs' -exec awk 'END { if (NR >= 1000) print FILENAME ": " NR " lines" }' {} \;)
+          if [ -n "$long" ]; then
+            echo "$long"
+            echo "Rust files stay under 1,000 lines"
+            exit 1
+          fi
+
+  # Clippy, the docs and the tests share one job, so SDL is built once for all of them.
+  check:
+    runs-on: ubuntu-24.04
+    container: rust:1.100-bookworm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      # SDL3 is built from source by sdl3-sys, which needs CMake, Ninja and the headers of the
+      # X11 and Wayland video backends and of the ALSA, PulseAudio and PipeWire audio backends.
+      # SDL leaves out a backend whose headers are missing and says nothing, and loads each
+      # backend's library at run time, so the binary needs none of them to start.
+      - name: Install SDL's build dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends cmake ninja-build pkg-config \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libxfixes-dev \
+            libwayland-dev libxkbcommon-dev libdecor-0-dev libegl-dev libgles-dev libdrm-dev libgbm-dev \
+            libudev-dev libdbus-1-dev libasound2-dev libpulse-dev libpipewire-0.3-dev
+      - uses: actions/cache@v6
+        with:
+          path: |
+            /usr/local/cargo/registry
+            /usr/local/cargo/git
+            target
+          key: cargo-check-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-check-
+      - name: Clippy
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - name: Docs
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps --all-features --locked
+      - name: Tests
+        run: |
+          cargo test --workspace --locked
+          cargo test --workspace --all-features --locked

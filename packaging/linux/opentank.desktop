@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=opentank
+GenericName=Tanktics
+Comment=Play Tanktics from your own copy of the CD
+Exec=opentank
+Icon=opentank
+Terminal=false
+Categories=Game;StrategyGame;
+StartupWMClass=opentank

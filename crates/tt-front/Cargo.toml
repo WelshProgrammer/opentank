@@ -1,0 +1,22 @@
+[package]
+name = "tt-front"
+description = "The front end of Tanktics: its screens, their hotspots, choosing a level and what follows one"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tt-formats = { workspace = true }
+bitflags = { workspace = true }
+serde = { workspace = true }
+tt-maths = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tt-disc = { workspace = true, features = ["test-support"] }
+tt-formats = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

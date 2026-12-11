@@ -1,0 +1,30 @@
+[package]
+name = "tt-world"
+description = "The state of a Tanktics level in play: its map and the objects on it, stepped as the game steps them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+tt-formats = { workspace = true }
+tt-map = { workspace = true }
+tt-maths = { workspace = true }
+bitflags = { workspace = true }
+thiserror = { workspace = true }
+tt-random = { workspace = true }
+tracing = { workspace = true }
+
+[features]
+# The small worlds of `testutil`, made without game data.
+test-support = ["tt-formats/test-support"]
+
+[dev-dependencies]
+tt-disc = { workspace = true, features = ["test-support"] }
+tt-formats = { workspace = true, features = ["test-support"] }
+insta = { workspace = true }
+postcard = { workspace = true }
+
+[lints]
+workspace = true
