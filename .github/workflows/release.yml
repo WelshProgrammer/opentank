@@ -38,6 +38,11 @@ jobs:
     container: rust:1.100-bookworm
     steps:
       - uses: actions/checkout@v7
+      # The image's toolchain has neither rustfmt nor clippy, which rust-toolchain.toml names,
+      # so rustup downloads them on first use. Left to the build's cargo call, that install
+      # fails here with a file conflict, so it is done first.
+      - name: Install the Rust toolchain rust-toolchain.toml names
+        run: rustup toolchain install
       - name: Install SDL's build dependencies, cargo-zigbuild and zig
         run: |
           apt-get update -qq
