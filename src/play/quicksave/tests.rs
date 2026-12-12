@@ -369,12 +369,13 @@ fn a_quicksave_loaded_into_a_fresh_set_up_plays_on_as_the_level_did_after_the_sa
 }
 
 /// The quicksave state of levels 0 and 6 under the script: the length of its bytes and their
-/// hash at the save, and the hash again [`AFTER`] passes on. A pin moves only with a new
-/// quicksave format, declared in the same commit; anything else that moves one has changed
-/// the shape of saved data or what the world computes.
+/// hash at the save, and the hash again [`AFTER`] passes on. A pin moves with a new quicksave
+/// format, declared in the same commit, and with a change that is meant to alter what the
+/// world computes, which repins it in the same commit. Anything else that moves one has
+/// changed the shape of saved data or what the world computes by mistake.
 const SAVED_STATES: [(u8, usize, u64, u64); 2] = [
-    (0, 460_054, 0xa4fb_d507_fe64_b619, 0xede3_6046_5267_aa9b),
-    (6, 472_936, 0xf8a9_46fa_a215_571c, 0x32ac_b167_0eeb_d815),
+    (0, 460_039, 0xc613_d877_e584_ce8f, 0x252c_baba_a3fc_044e),
+    (6, 472_924, 0x1cc8_1e2e_2f38_3f35, 0xc082_c4a2_6d54_6fe0),
 ];
 
 #[test]

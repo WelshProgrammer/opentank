@@ -2,13 +2,12 @@
 //! levels it starts and what it asks to be played.
 
 use std::error::Error;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use tt_formats::kali::{Chunk, Language, Pack};
 use tt_formats::palette::Palette as Colours;
 use tt_formats::sound::MenuMusic;
-use tt_front::{Assets, Config, FrontEnd, Input, LevelEnd, Movie, Outcome, Request, Screen, Storage};
+use tt_front::{Assets, Config, FrontEnd, Input, LevelEnd, Movie, Outcome, Request, Screen};
 use tt_platform::{Display, Event, Key, MouseButton, Palette, Window};
 use tt_world::local::keys::{KeyCode, KeyQueue, ModifierKeys};
 use tt_world::{LOCAL_PLAYER, Setting};
@@ -18,7 +17,9 @@ use super::options::{self, Options};
 use super::session::{Driver, display_palette};
 use super::{Audio, Pace, Session, is_alt_enter, modifier_key, screen_size, switch_full_screen};
 use crate::data::Data;
+use files::Files;
 
+mod files;
 mod movie;
 #[cfg(test)]
 mod script;
@@ -55,9 +56,10 @@ const OPENING_MOVIES: [(Movie, bool); 3] = [
     (Movie::Intro, true),
 ];
 
-/// The language of the text, the `DLANG` the disc's `tank.ini` gives. The pack's other text
-/// chunks are empty, so the original stops at its first text load with any other `DLANG` of 0
-/// or more. The loose files the language's suffix names are not needed: the pack holds them.
+/// The language of the text, the one the original's installer sets as `DLANG`. The pack's
+/// other text chunks are empty, so the original stops at its first text load with any other
+/// `DLANG` of 0 or more. The loose files the language's suffix names are not needed: the pack
+/// holds them.
 pub(super) const LANGUAGE: Language = Language::UsEnglish;
 
 /// The front end's data, its colours and the palette the window shows them in, read once for
@@ -236,8 +238,8 @@ impl Reading {
     }
 
     /// One pass of `front`, `now` milliseconds in, with the input and the keys read since the
-    /// pass before, or the input `driver` gives in place of the first. Gives how the pass came
-    /// out; its requests wait in `front`.
+    /// pass before, or the input `driver` gives in place of the first and its key ahead of the
+    /// second. Gives how the pass came out; its requests wait in `front`.
     pub(super) fn pass(
         &mut self,
         front: &mut FrontEnd<'_>,
@@ -245,10 +247,14 @@ impl Reading {
         driver: Option<&mut (dyn Driver + '_)>,
     ) -> Outcome {
         let input = self.input();
-        let input = driver
-            .and_then(|driver| driver.front_input(front.screen()))
-            .unwrap_or(input);
-        front.pass(input, &mut || self.key(), now)
+        let (input, mut driven_key) = match driver {
+            Some(driver) => (
+                driver.front_input(front.screen()).unwrap_or(input),
+                driver.front_key(),
+            ),
+            None => (input, None),
+        };
+        front.pass(input, &mut || driven_key.take().or_else(|| self.key()), now)
     }
 }
 
@@ -335,7 +341,8 @@ impl ScreenSpan {
 /// keeps counting, and the sound plays on. A level's options screen hands its changes back.
 /// A run with `--cheats` forces cheat mode on the front end's game
 /// ([`FrontEnd::force_cheats`]), and a level starts in cheat mode when the game has cheated
-/// ([`FrontEnd::has_cheated`]).
+/// ([`FrontEnd::has_cheated`]). A game folder with no high score table is given the engine's
+/// own before the opening movies.
 ///
 /// # Errors
 ///
@@ -347,6 +354,8 @@ pub fn run(session: &mut Session<'_, '_>, limit: Option<u64>) -> Result<(), Box<
         colours,
         mut palette,
     } = session.front.as_ref().map_err(ToString::to_string)?.clone();
+    let files = Files::of(session.data);
+    files.make_missing_scores();
     let mut run = 0_u64;
     for movie in OPENING_MOVIES {
         if !show_movie(session, movie, "before the front end", (&mut run, limit))? {
@@ -355,7 +364,6 @@ pub fn run(session: &mut Session<'_, '_>, limit: Option<u64>) -> Result<(), Box<
         }
     }
     let started = session.pace.now();
-    let files = Files(session.data.folder());
     let config = sound_config(session.audio.settings());
     let mut front = FrontEnd::new(assets, colours, config, Box::new(files), 0);
     front.set_choices(options::choices(&session.options, session.window));
@@ -458,35 +466,6 @@ fn wait_for_focus(session: &mut Session<'_, '_>) -> Instant {
     session.audio.feed();
     session.pace.wait(session.platform, PASS);
     session.pace.now()
-}
-
-/// The game's folder, as the front end reads and writes it. A name's folders are split at
-/// `\` and the whole name taken in lower case, as the unpack writes the files; a folder
-/// missing for a write is made.
-#[derive(Debug)]
-struct Files(PathBuf);
-
-impl Files {
-    fn path(&self, name: &str) -> PathBuf {
-        self.0.join(name.to_lowercase().replace('\\', "/"))
-    }
-}
-
-impl Storage for Files {
-    fn read(&mut self, name: &str) -> Option<Vec<u8>> {
-        std::fs::read(self.path(name)).ok()
-    }
-
-    fn write(&mut self, name: &str, bytes: &[u8]) {
-        let path = self.path(name);
-        let written = path
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&path, bytes));
-        if let Err(error) = written {
-            tracing::warn!("{} is not written: {error}", path.display());
-        }
-    }
 }
 
 /// The game's shutdown, and the game options left: the sound settings and the

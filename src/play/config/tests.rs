@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use tt_formats::testutil::TempDir;
+use tracing::Level;
+use tt_formats::testutil::{TempDir, logged};
 
 use super::*;
 use crate::play::clock::Speed;
@@ -145,10 +146,12 @@ fn the_first_run_takes_tank_ini_and_writes_only_opentank_toml() {
 }
 
 #[test]
-fn with_neither_file_the_shipped_settings_are_used() {
+fn with_neither_file_the_shipped_settings_are_used_and_nothing_is_warned_of() {
     let dir = TempDir::new();
     let data = Data::at(dir.path());
-    assert_eq!(load(&data), Config::default());
+    let (loaded, logs) = logged(|| load(&data));
+    assert_eq!(loaded, Config::default());
+    assert_eq!(logs, []);
     save(&data, sound(Settings::default()));
     assert_eq!(
         read(dir.path(), "opentank.toml"),
@@ -156,6 +159,16 @@ fn with_neither_file_the_shipped_settings_are_used() {
             "[sound]\neffects = true\neffects_volume = 75\nmusic = true\nmusic_volume = 75\n{NEW_TABLES}"
         ))
     );
+}
+
+#[test]
+fn a_tank_ini_that_cannot_be_read_gives_the_shipped_sound_settings_with_a_warning() {
+    let dir = TempDir::new();
+    std::fs::create_dir(dir.path().join("tank.ini")).unwrap();
+    let (loaded, logs) = logged(|| load(&Data::at(dir.path())));
+    assert_eq!(loaded, Config::default());
+    let levels: Vec<Level> = logs.iter().map(|event| event.level).collect();
+    assert_eq!(levels, [Level::WARN]);
 }
 
 #[test]

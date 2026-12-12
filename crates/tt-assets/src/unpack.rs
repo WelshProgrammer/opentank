@@ -1,40 +1,34 @@
 //! The unpack: disc image in, the game's files and the audio tracks out.
 
 use std::fs::{self, File};
-use std::io::{self, BufReader, BufWriter, Read, Seek, Write};
+use std::io::{self, BufWriter, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest as _, Sha256};
 use tt_disc::cabinet::{Cabinet, FileEntry};
 use tt_disc::disc::{Disc, RAW_SECTOR_BYTES, Track};
-use tt_disc::iso9660::{Entry, Volume};
+use tt_disc::installer::{self, DataTrack, GameCabinet, Mounted, Source};
 use tt_disc::{bmp, pe};
-use tt_formats::Parse;
-use tt_formats::hash::Digest;
+use tt_formats::hash::{Digest, hex};
 use tt_formats::parallel;
 
 use crate::error::{Error, Result};
 use crate::flac;
 use crate::groups::InstallGroup;
-use crate::release::Release;
+use crate::release::{KnownFile, Release, known_file};
 
 /// The folder of the output the audio tracks go in.
 pub const CD_FOLDER: &str = "cd";
 
-const CABINET_HEADER: &str = "Install/data1.hdr";
-const CABINET_VOLUME: &str = "Install/data1.cab";
-
 /// What a component's destination starts with when it installs under the game's folder.
 const INSTALL_FOLDER: &str = "<TARGETDIR>";
-
-/// The file whose hash names the release.
-const TANKDATA: &str = "data/tankdata.bin";
 
 /// What a file is called while it is being written.
 const PARTIAL_SUFFIX: &str = ".part";
 
-/// The game's program, which the unpack does not write but takes the movies' frame from.
+/// The game's program, which the unpack does not write but takes the movies' frame from. It
+/// installs at the top of the game's folder, so this is its installed path too.
 const PROGRAM: &str = "tanktics.exe";
 
 /// The program's bitmap resource that frames some movies.
@@ -83,7 +77,7 @@ pub struct Unpacked {
     /// The release the files are from, or `None` when `tankdata.bin` is not a supported
     /// release's.
     pub release: Option<Release>,
-    /// The game's files, in cabinet order.
+    /// The game's files, in the order of the cabinet's file table.
     pub files: Vec<UnpackedFile>,
     /// The audio tracks as FLAC files, in disc order.
     pub tracks: Vec<UnpackedFile>,
@@ -99,44 +93,50 @@ pub fn track_path(number: u8) -> String {
 
 /// Unpacks the CD image at `image`, an `.mds` descriptor or a `.cue` sheet, into the folder
 /// `output`, which is created if need be. Files already there with the same names are replaced.
+/// An image of either pressing of the retail CD gives the same files.
 ///
 /// Only game data is written: the files of the groups in [`InstallGroup::UNPACKED`], without
-/// the Windows programs. They go where the cabinet's components say the original installer
-/// puts them: `tank.ini` and `usamap.txt` at the top, the rest under `data`. The disc's audio
-/// tracks are written as 16-bit stereo FLAC files at 44,100 Hz under [`CD_FOLDER`], named by
-/// track number. Files and tracks are written in parallel.
+/// the Windows programs, the readme and the two files of [`InstallGroup::LEFT_TO_ENGINE`].
+/// They go where the cabinet's components and each file's own folder say the original
+/// installer puts them: `usamap.txt` at the top, the rest under `data`. The disc's audio tracks
+/// are written as 16-bit stereo FLAC files at 44,100 Hz under [`CD_FOLDER`], named by track
+/// number. Files and tracks are written in parallel.
+///
+/// Every file is checked before it takes its name. The 2000 pressing's cabinet records the MD5
+/// of each file. The 1999 pressing's records no checksum, so each of its files, and the
+/// program the frame is cut from, has to be the retail release's ([`Release::files`]).
 ///
 /// # Errors
 ///
 /// [`Error::Disc`], [`Error::Volume`] or [`Error::Cabinet`] when the image cannot be read,
-/// [`Error::NotTanktics`] when it is some other disc, [`Error::UnsafeName`] when the cabinet
-/// names a file or a folder that is not a plain name, [`Error::Audio`] when a track cannot be
-/// encoded and [`Error::Io`] when a file cannot be written. When several files fail, the error
-/// is that of the first in cabinet order, then of the first track in disc order.
+/// [`Error::NotTanktics`] when it is some other disc, [`Error::UnsafeName`] when a cabinet
+/// names a file or a folder that is not a plain name, [`Error::Unchecked`] and
+/// [`Error::Mismatch`] when a file with no checksum is not the retail release's,
+/// [`Error::Audio`] when a track cannot be encoded and [`Error::Io`] when a file cannot be
+/// written. When several files fail, the error is that of the first in the order of
+/// [`Unpacked::files`], then of the first track in disc order.
 pub fn unpack(image: &Path, output: &Path, progress: &dyn Progress) -> Result<Unpacked> {
+    unpack_against(image, output, Release::Retail.files(), progress)
+}
+
+/// Unpacks as [`unpack`] does, with `known` in place of the retail release's files as what a
+/// file with no checksum in its cabinet has to be.
+///
+/// # Errors
+///
+/// As [`unpack`].
+pub fn unpack_against(
+    image: &Path,
+    output: &Path,
+    known: &[KnownFile<'_>],
+    progress: &dyn Progress,
+) -> Result<Unpacked> {
     let disc = Disc::open(image)?;
     let data_track = disc
         .data_track()
         .ok_or_else(|| Error::NotTanktics("it has no data track".into()))?;
-    let mut data = data_track.open_data()?;
-    let volume = Volume::read(&mut data)?;
-    let find = |path: &str| {
-        volume
-            .find(path)
-            .filter(|entry| !entry.is_directory())
-            .ok_or_else(|| Error::NotTanktics(format!("it has no {path}")))
-    };
-    let header = volume.read_file(&mut data, find(CABINET_HEADER)?)?;
-    let cabinet = Cabinet::parse(&header)?;
-    let source = Source {
-        volume: CabinetVolume::Image {
-            data_track,
-            volume: &volume,
-            entry: find(CABINET_VOLUME)?,
-        },
-        cabinet: &cabinet,
-    };
-    unpack_from(&source, disc.audio_tracks(), output, progress)
+    let source = DataTrack::read(data_track)?;
+    unpack_from(&source, disc.audio_tracks(), output, known, progress)
 }
 
 /// Unpacks the game's files from `folder`, the root of a mounted Tanktics CD, into `output`,
@@ -149,84 +149,64 @@ pub fn unpack(image: &Path, output: &Path, progress: &dyn Progress) -> Result<Un
 /// ([`is_mounted_cd`]), [`Error::Io`] when a file cannot be read or written, and the rest as
 /// [`unpack`].
 pub fn unpack_folder(folder: &Path, output: &Path, progress: &dyn Progress) -> Result<Unpacked> {
-    let (header, volume) = cabinet_files(folder).ok_or_else(|| {
-        Error::NotTanktics(format!(
-            "{} has no {CABINET_HEADER} and {CABINET_VOLUME}",
-            folder.display()
-        ))
-    })?;
-    let header = fs::read(&header).map_err(|source| Error::Io { path: header, source })?;
-    let cabinet = Cabinet::parse(&header)?;
-    let source = Source {
-        volume: CabinetVolume::File(&volume),
-        cabinet: &cabinet,
-    };
-    unpack_from(&source, std::iter::empty(), output, progress)
+    unpack_folder_against(folder, output, Release::Retail.files(), progress)
 }
 
-/// Whether `folder` holds the installer's cabinet as the game's CD lays it out, its names
-/// matched without regard to ASCII case: the test for a mounted Tanktics CD.
-#[must_use]
-pub fn is_mounted_cd(folder: &Path) -> bool {
-    cabinet_files(folder).is_some()
-}
-
-/// The cabinet's header and volume under `folder`.
-fn cabinet_files(folder: &Path) -> Option<(PathBuf, PathBuf)> {
-    let file = |path: &str| find_ignoring_case(folder, path).filter(|found| found.is_file());
-    Some((file(CABINET_HEADER)?, file(CABINET_VOLUME)?))
-}
-
-/// The file or folder at `path` under `folder`, its parts separated by `/` and each matched
-/// without regard to ASCII case when no name matches exactly.
-fn find_ignoring_case(folder: &Path, path: &str) -> Option<PathBuf> {
-    path.split('/').try_fold(folder.to_path_buf(), |at, part| {
-        let exact = at.join(part);
-        if exact.exists() {
-            return Some(exact);
-        }
-        fs::read_dir(&at)
-            .ok()?
-            .filter_map(std::result::Result::ok)
-            .find(|entry| {
-                entry
-                    .file_name()
-                    .to_str()
-                    .is_some_and(|name| name.eq_ignore_ascii_case(part))
-            })
-            .map(|entry| entry.path())
-    })
-}
-
-/// Writes the cabinet's files of `source` and the audio `tracks` under `output`, then the
-/// frame, and names the release.
-fn unpack_from<'a>(
-    source: &Source<'a>,
-    tracks: impl Iterator<Item = &'a Track>,
+/// Unpacks as [`unpack_folder`] does, with `known` in place of the retail release's files as
+/// what a file with no checksum in its cabinet has to be.
+///
+/// # Errors
+///
+/// As [`unpack_folder`].
+pub fn unpack_folder_against(
+    folder: &Path,
     output: &Path,
+    known: &[KnownFile<'_>],
     progress: &dyn Progress,
 ) -> Result<Unpacked> {
-    let files = wanted_files(source.cabinet)?;
+    unpack_from(&Mounted::new(folder), std::iter::empty(), output, known, progress)
+}
+
+/// Whether `folder` holds the game's cabinet as either pressing of the CD lays it out, its
+/// names matched without regard to ASCII case: the test for a mounted Tanktics CD. The 2000
+/// pressing has the cabinet's volume with its header in a file beside it, and the 1999
+/// pressing a volume that carries its own header.
+#[must_use]
+pub fn is_mounted_cd(folder: &Path) -> bool {
+    GameCabinet::is_on(&Mounted::new(folder))
+}
+
+/// Writes the game's files of `source` and the audio `tracks` under `output`, then the frame,
+/// and names the release. A file with no checksum in the cabinet has to be one of `known`.
+fn unpack_from<'a, S: Source + Sync>(
+    source: &S,
+    tracks: impl Iterator<Item = &'a Track>,
+    output: &Path,
+    known: &[KnownFile<'_>],
+    progress: &dyn Progress,
+) -> Result<Unpacked> {
+    let game = GameCabinet::open(source)?;
+    let files = game_files(game.cabinet(), known)?;
     let file_count = files.len();
-    let jobs: Vec<Job<'_>> = files
+    let jobs: Vec<Job<'_, '_, '_>> = files
         .into_iter()
-        .map(|(path, file)| Job::File { path, file })
+        .map(Job::File)
         .chain(tracks.map(Job::Track))
         .collect();
 
     progress.begin(jobs.iter().map(Job::source_bytes).sum());
     let written = parallel::try_map(&jobs, |_, job| -> Result<UnpackedFile> {
-        let written = job.run(source, output)?;
+        let written = job.run(&game, output)?;
         progress.wrote(&written.path, job.source_bytes());
         Ok(written)
     });
     progress.end();
     let mut files = written.map_err(|(_, error)| error)?;
     let tracks = files.split_off(file_count);
-    let frame = write_frame(source, output)?;
+    let frame = write_frame(&game, output, known)?;
     let release = files
         .iter()
-        .find(|file| file.path == TANKDATA)
+        .find(|file| file.path == Release::TANKDATA)
         .and_then(|file| Release::identify(&file.sha256));
     Ok(Unpacked {
         release,
@@ -236,29 +216,42 @@ fn unpack_from<'a>(
     })
 }
 
-/// Extract the bitmap resource numbered [`FRAME_RESOURCE`] for framed movies to [`FRAME_PATH`] from a cabinet
+/// Writes the bitmap resource numbered [`FRAME_RESOURCE`] of the game's program, which the
+/// `game` cabinet holds, to [`FRAME_PATH`]. The inner result says why there is no frame. A
+/// program with no checksum in the cabinet has to be the one of `known`.
 ///
 /// # Errors
 ///
-/// When the program cannot be extracted or the frame cannot be written.
-fn write_frame(source: &Source<'_>, output: &Path) -> Result<std::result::Result<UnpackedFile, String>> {
-    let cabinet = source.cabinet;
-    let program = cabinet
-        .group(InstallGroup::RootFiles.name())
-        .map_or(&[][..], |group| cabinet.group_files(group))
+/// When the program cannot be extracted or is not the known one, or the frame cannot be
+/// written.
+fn write_frame<S: Source>(
+    game: &GameCabinet<'_, S>,
+    output: &Path,
+    known: &[KnownFile<'_>],
+) -> Result<std::result::Result<UnpackedFile, String>> {
+    let cabinet = game.cabinet();
+    let program = InstallGroup::WITH_PROGRAM
         .iter()
+        .filter_map(|group| cabinet.group(group.name()))
+        .flat_map(|group| cabinet.group_files(group))
         .find(|file| file.is_stored() && file.name().eq_ignore_ascii_case(PROGRAM));
     let Some(program) = program else {
         return Ok(Err(format!("the cabinet has no {PROGRAM}")));
     };
-    let mut volume = source.volume.open()?;
+    let expected = expectation(program, PROGRAM, known)?;
     let mut bytes = Vec::new();
-    cabinet.extract(&mut volume, program, &mut bytes)?;
+    game.extract(program, &mut bytes)?;
+    check(
+        PROGRAM,
+        bytes.len() as u64,
+        &Sha256::digest(&bytes).into(),
+        expected,
+    )?;
     let bitmap = pe::resource(&bytes, pe::BITMAP, FRAME_RESOURCE)
         .map_err(|error| format!("{PROGRAM}: {error}"))
         .and_then(|dib| bmp::file_of_dib(dib).map_err(|error| format!("{PROGRAM}'s frame: {error}")));
     match bitmap {
-        Ok(bitmap) => write_file(output, FRAME_PATH, |out| {
+        Ok(bitmap) => write_file(output, FRAME_PATH, None, |out| {
             out.write_all(&bitmap).map_err(WriteError::Io)
         })
         .map(Ok),
@@ -266,88 +259,85 @@ fn write_frame(source: &Source<'_>, output: &Path) -> Result<std::result::Result
     }
 }
 
-/// Where the cabinet's files are read from.
-struct Source<'a> {
-    volume: CabinetVolume<'a>,
-    cabinet: &'a Cabinet,
-}
-
-/// Where the cabinet's volume, the `.cab` its files are packed in, is read from.
-enum CabinetVolume<'a> {
-    /// A file in the data track of an image.
-    Image {
-        data_track: &'a Track,
-        volume: &'a Volume,
-        entry: Entry<'a>,
-    },
-    /// A file of a mounted CD.
-    File(&'a Path),
-}
-
-/// A stream that can be read and moved about in.
-trait ReadSeek: Read + Seek {}
-
-impl<T: Read + Seek> ReadSeek for T {}
-
-impl CabinetVolume<'_> {
-    /// Opens the volume through a file handle of its own.
-    fn open(&self) -> Result<Box<dyn ReadSeek + '_>> {
-        match self {
-            Self::Image {
-                data_track,
-                volume,
-                entry,
-            } => Ok(Box::new(volume.open(data_track.open_data()?, *entry)?)),
-            Self::File(path) => match File::open(path) {
-                Ok(file) => Ok(Box::new(BufReader::new(file))),
-                Err(source) => Err(Error::Io {
-                    path: path.to_path_buf(),
-                    source,
-                }),
-            },
-        }
-    }
+/// A file of the game's cabinet that the unpack writes.
+struct Wanted<'cabinet, 'known> {
+    /// Where the file goes, relative to the output folder.
+    path: String,
+    file: &'cabinet FileEntry,
+    /// What the file has to be, when the cabinet records no checksum for it.
+    expected: Option<&'known KnownFile<'known>>,
 }
 
 /// One file to write.
-enum Job<'a> {
-    /// A file of the cabinet, with its path relative to the output folder.
-    File { path: String, file: &'a FileEntry },
+enum Job<'cabinet, 'known, 'track> {
+    /// A file of the game's cabinet.
+    File(Wanted<'cabinet, 'known>),
     /// An audio track.
-    Track(&'a Track),
+    Track(&'track Track),
 }
 
-impl Job<'_> {
+/// What the file `file` of a cabinet, installed at `path`, has to be: nothing more for one the
+/// cabinet records a checksum for, which the extraction checks, and otherwise its entry in
+/// `known`.
+///
+/// # Errors
+///
+/// [`Error::Unchecked`] for a file with no checksum that `known` does not list.
+fn expectation<'known>(
+    file: &FileEntry,
+    path: &str,
+    known: &'known [KnownFile<'known>],
+) -> Result<Option<&'known KnownFile<'known>>> {
+    if file.md5().is_some() {
+        return Ok(None);
+    }
+    known_file(known, path)
+        .map(Some)
+        .ok_or_else(|| Error::Unchecked(path.to_owned()))
+}
+
+/// Checks that the file at `path`, `bytes` long with the hash `sha256`, is the `expected` one
+/// when there is one.
+///
+/// # Errors
+///
+/// [`Error::Mismatch`] when it is some other file.
+fn check(path: &str, bytes: u64, sha256: &Digest, expected: Option<&KnownFile<'_>>) -> Result<()> {
+    if expected.is_none_or(|known| known.matches(bytes, sha256)) {
+        return Ok(());
+    }
+    Err(Error::Mismatch {
+        path: path.to_owned(),
+        bytes,
+        sha256: hex(sha256),
+    })
+}
+
+impl Job<'_, '_, '_> {
     /// How many bytes the job reads: a file's unpacked length or a track's samples.
     fn source_bytes(&self) -> u64 {
         match self {
-            Self::File { file, .. } => file.len(),
+            Self::File(wanted) => wanted.file.len(),
             Self::Track(track) => u64::from(track.sectors()) * RAW_SECTOR_BYTES as u64,
         }
     }
 
-    /// Writes the job's file under `output`. Each job reads the image through a file handle
-    /// of its own.
-    fn run(&self, source: &Source<'_>, output: &Path) -> Result<UnpackedFile> {
+    /// Writes the job's file under `output`, a file of the `game` cabinet or a track. Each job
+    /// reads the image through a file handle of its own.
+    fn run<S: Source>(&self, game: &GameCabinet<'_, S>, output: &Path) -> Result<UnpackedFile> {
         match self {
-            Self::File { path, file } => {
-                let mut volume = source.volume.open()?;
-                write_file(output, path, |out| {
-                    source
-                        .cabinet
-                        .extract(&mut volume, file, out)
-                        .map_err(|error| match error {
-                            tt_disc::cabinet::Error::Io(source) => WriteError::Io(source),
-                            other => WriteError::Other(other.into()),
-                        })
+            Self::File(wanted) => write_file(output, &wanted.path, wanted.expected, |out| {
+                game.extract(wanted.file, out).map_err(|error| match error {
+                    installer::Error::Cabinet(tt_disc::cabinet::Error::Io(source)) => WriteError::Io(source),
+                    other => WriteError::Other(other.into()),
                 })
-            }
+            }),
             Self::Track(track) => {
                 let flac = flac::encode(track.open_audio()?).map_err(|source| Error::Audio {
                     track: track.number(),
                     source,
                 })?;
-                write_file(output, &track_path(track.number()), |out| {
+                write_file(output, &track_path(track.number()), None, |out| {
                     out.write_all(&flac).map_err(WriteError::Io)
                 })
             }
@@ -355,11 +345,15 @@ impl Job<'_> {
     }
 }
 
-/// The cabinet's files the unpack writes, each with its path relative to the output folder, in
-/// the order of the cabinet's file table. A file group installs where the first component that
-/// names it says. Groups outside [`InstallGroup::UNPACKED`], groups of some other installer and
-/// components that install outside the game's folder are left out.
-fn wanted_files(cabinet: &Cabinet) -> Result<Vec<(String, &FileEntry)>> {
+/// The files of the game's `cabinet` the unpack writes, in the order of its file table. A file
+/// group installs where the first component that names it says, and each file goes in its own
+/// folder under there. Groups outside [`InstallGroup::UNPACKED`], groups of some other
+/// installer and components that install outside the game's folder are left out. A file with
+/// no checksum in the cabinet has to be one of `known`.
+fn game_files<'cabinet, 'known>(
+    cabinet: &'cabinet Cabinet,
+    known: &'known [KnownFile<'known>],
+) -> Result<Vec<Wanted<'cabinet, 'known>>> {
     let mut folders: Vec<(Range<usize>, InstallGroup, String)> = Vec::new();
     let mut seen: Vec<&str> = Vec::new();
     for component in cabinet.components() {
@@ -392,11 +386,15 @@ fn wanted_files(cabinet: &Cabinet) -> Result<Vec<(String, &FileEntry)>> {
         if group.take().is_none() {
             continue;
         }
-        let (Some(file_name), true) = (plain_name(file.name()), file.directory().is_empty()) else {
-            return Err(Error::UnsafeName(file.name().to_owned()));
+        let (Some(file_name), Some(subfolder)) = (plain_name(file.name()), subfolder(file.directory()))
+        else {
+            let named = [file.directory(), file.name()];
+            return Err(Error::UnsafeName(named.join("\\")));
         };
         if group.unpacks(file_name) {
-            wanted.push((format!("{folder}{file_name}"), file));
+            let path = format!("{folder}{subfolder}{file_name}");
+            let expected = expectation(file, &path, known)?;
+            wanted.push(Wanted { path, file, expected });
         }
     }
     if wanted.is_empty() {
@@ -414,13 +412,20 @@ fn install_folder(destination: &str) -> Result<Option<String>> {
     if !rest.is_empty() && !rest.starts_with('\\') {
         return Err(Error::UnsafeName(destination.to_owned()));
     }
+    subfolder(rest)
+        .map(Some)
+        .ok_or_else(|| Error::UnsafeName(destination.to_owned()))
+}
+
+/// The folder `directory` names, its parts separated by backslashes, as a prefix for a file
+/// name: empty or ending in `/`. `None` when a part is not a plain name.
+fn subfolder(directory: &str) -> Option<String> {
     let mut folder = String::new();
-    for part in rest.split('\\').filter(|part| !part.is_empty()) {
-        let part = plain_name(part).ok_or_else(|| Error::UnsafeName(destination.to_owned()))?;
-        folder.push_str(part);
+    for part in directory.split('\\').filter(|part| !part.is_empty()) {
+        folder.push_str(plain_name(part)?);
         folder.push('/');
     }
-    Ok(Some(folder))
+    Some(folder)
 }
 
 /// `name` if it is safe to create inside a folder on any system: one path component, no drive
@@ -445,10 +450,11 @@ impl From<io::Error> for WriteError {
 }
 
 /// Writes the file at `path` under `output` with what `fill` puts in it. The file takes its name
-/// only once it is whole.
+/// only once it is whole and, when there is an `expected` file, is that one.
 fn write_file(
     output: &Path,
     path: &str,
+    expected: Option<&KnownFile<'_>>,
     fill: impl FnOnce(&mut Hashed<BufWriter<File>>) -> Result<(), WriteError>,
 ) -> Result<UnpackedFile> {
     let target = path
@@ -477,11 +483,16 @@ fn write_file(
     }
     let Hashed { inner, hash, bytes } = out;
     drop(inner);
+    let sha256 = hash.finalize().into();
+    if let Err(error) = check(path, bytes, &sha256, expected) {
+        let _ = fs::remove_file(&partial);
+        return Err(error);
+    }
     fs::rename(&partial, &target).map_err(io_error(&target))?;
     Ok(UnpackedFile {
         path: path.to_owned(),
         bytes,
-        sha256: hash.finalize().into(),
+        sha256,
     })
 }
 

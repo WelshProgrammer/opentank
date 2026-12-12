@@ -37,6 +37,9 @@ const SHEET_PASSES: u16 = 500;
 /// The steps of the level played before the keyboard player is made the winner.
 const WIN_AFTER: u32 = 50;
 
+/// The Enter key's code, which ends a name typed into the high score table.
+const ENTER: u16 = 28;
+
 /// How long each opening movie plays before Space ends it.
 const MOVIE_SHOWN: Duration = Duration::from_secs(1);
 
@@ -83,6 +86,7 @@ fn the_first_stone_age_level_is_won_and_the_front_end_comes_back_to_the_map() {
         Step::Wait(SHEET_PASSES),
         Step::Click(sheet_on.0, sheet_on.1),
         Step::Reach(Screen::HighScores),
+        Step::Key(ENTER),
         Step::Click(scores_off.0, scores_off.1),
         Step::Reach(Screen::StoneAgeMap),
     ];
@@ -117,6 +121,8 @@ fn the_first_stone_age_level_is_won_and_the_front_end_comes_back_to_the_map() {
     drop(session);
     let (seen, left) = script.seen();
     assert!(left.is_empty(), "steps left {left:?} after screens {seen:?}");
+    let table = std::fs::read(dir.path().join("data/hstable")).expect("the table was made");
+    assert_eq!(table.len(), tt_front::scores::fresh_file().len());
     assert!(
         in_order(
             &seen,

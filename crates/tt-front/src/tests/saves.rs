@@ -452,6 +452,140 @@ fn view_mode_scores_0_and_a_missing_table_keeps_what_was_held() {
     assert_eq!(files.get("data\\hstable"), None, "never made");
 }
 
+/// The rows the high score screen shows for `level` of `mode` in view mode, each as its name,
+/// score and time.
+fn rows_shown(front: &mut FrontEnd<'_>, mode: Mode, level: u8) -> Vec<[String; 3]> {
+    front.mode = mode;
+    front.level = level;
+    front.view_only = true;
+    front.show_high_scores();
+    front.view_only = false;
+    (0..10)
+        .map(|row| {
+            [0, 1, 2].map(|column| String::from_utf16(&slot_name(front, 151 + 3 * row + column)).unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn a_fresh_table_is_full_of_the_engines_own_rows_best_first() {
+    let fresh = scores::fresh_file();
+    assert_eq!(fresh.len(), 360_001);
+    assert_eq!(fresh.last(), Some(&26));
+
+    let files = Files::default();
+    files.put(scores::FILE, fresh);
+    let mut front = front_with_slots(&files);
+    let campaign: Vec<[String; 3]> = [
+        45_000, 40_000, 35_000, 30_000, 25_000, 20_000, 15_000, 10_000, 5_000, 0,
+    ]
+    .iter()
+    .map(|score| {
+        [
+            "DMA DESIGN".to_owned(),
+            score.to_string(),
+            "59mins 59secs".to_owned(),
+        ]
+    })
+    .collect();
+    let shared: Vec<[String; 3]> = (1..=10)
+        .rev()
+        .map(|seconds| {
+            [
+                "DMA DESIGN".to_owned(),
+                "0".to_owned(),
+                format!("0mins {seconds}secs"),
+            ]
+        })
+        .collect();
+    for (mode, level) in [(Mode::StoneAge, 0), (Mode::Modern, 3), (Mode::Future, 7)] {
+        assert_eq!(rows_shown(&mut front, mode, level), campaign, "{mode:?} {level}");
+    }
+    for (mode, level) in [(Mode::Training, 0), (Mode::TimeTrial, 3), (Mode::TimeTrial, 7)] {
+        assert_eq!(rows_shown(&mut front, mode, level), shared, "{mode:?} {level}");
+    }
+}
+
+#[test]
+fn a_fresh_table_takes_any_campaign_score_above_0_at_its_bottom_row() {
+    let fresh = scores::fresh_file();
+    let files = Files::default();
+    files.put(scores::FILE, fresh.clone());
+    let mut front = front_with_slots(&files);
+    front.mode = Mode::Modern;
+    front.level = 3;
+    front.won = true;
+    front.result = (0, scores::Time::of_clock(20 * 65));
+    front.show_high_scores();
+    assert!(
+        front.typing.is_none(),
+        "a score of 0 ties with the bottom row and stays out"
+    );
+    assert_eq!(files.get(scores::FILE), Some(fresh), "not written");
+
+    front.result = (1, scores::Time::of_clock(20 * 65));
+    front.show_high_scores();
+    key(&mut front, SCAN_A, 1_000);
+    key(&mut front, ENTER, 1_020);
+    let rows = rows_shown(&mut front, Mode::Modern, 3);
+    assert_eq!(rows[8], ["DMA DESIGN", "5000", "59mins 59secs"]);
+    assert_eq!(rows[9], ["A", "1", "1mins 5secs"]);
+    assert_eq!(rows_shown(&mut front, Mode::Modern, 4)[9][1], "0");
+}
+
+#[test]
+fn a_fresh_table_s_top_row_goes_to_a_campaign_score_above_45000() {
+    let files = Files::default();
+    files.put(scores::FILE, scores::fresh_file());
+    let mut front = front_with_slots(&files);
+    front.mode = Mode::Modern;
+    front.level = 3;
+    front.won = true;
+    front.result = (45_000, scores::Time::of_clock(20 * 65));
+    front.show_high_scores();
+    key(&mut front, SCAN_A, 1_000);
+    key(&mut front, ENTER, 1_020);
+    let rows = rows_shown(&mut front, Mode::Modern, 3);
+    assert_eq!(rows[0], ["DMA DESIGN", "45000", "59mins 59secs"]);
+    assert_eq!(rows[1], ["A", "45000", "1mins 5secs"], "a tie goes below");
+    assert_eq!(rows[2][1], "40000");
+
+    front.won = true;
+    front.result = (45_001, scores::Time::of_clock(20 * 65));
+    front.show_high_scores();
+    key(&mut front, ENTER, 2_000);
+    let rows = rows_shown(&mut front, Mode::Modern, 3);
+    assert_eq!(rows[0], ["", "45001", "1mins 5secs"]);
+    assert_eq!(rows[1], ["DMA DESIGN", "45000", "59mins 59secs"]);
+    assert_eq!(rows[2], ["A", "45000", "1mins 5secs"]);
+    assert_eq!(rows[9][1], "10000", "two rows have dropped off the bottom");
+}
+
+#[test]
+fn a_fresh_table_takes_a_time_trial_with_more_than_its_bottom_row_s_time_left() {
+    let fresh = scores::fresh_file();
+    let files = Files::default();
+    files.put(scores::FILE, fresh.clone());
+    let mut front = front_with_slots(&files);
+    win_time_trial(&mut front, 0, 1);
+    assert!(front.typing.is_none(), "a tie with the bottom row stays out");
+    assert_eq!(files.get(scores::FILE), Some(fresh), "not written");
+
+    win_time_trial(&mut front, 0, 2);
+    key(&mut front, SCAN_A, 1_100);
+    key(&mut front, ENTER, 1_120);
+    assert_eq!(cell(&files, 8, 2), text("0mins 2secs"));
+    assert_eq!(cell(&files, 9, 0), text("A"));
+    assert_eq!(cell(&files, 9, 1), text("0"));
+    assert_eq!(cell(&files, 9, 2), text("0mins 2secs"));
+
+    win_time_trial(&mut front, 0, 11);
+    key(&mut front, ENTER, 2_000);
+    assert_eq!(cell(&files, 0, 2), text("0mins 11secs"));
+    assert_eq!(cell(&files, 1, 2), text("0mins 10secs"));
+    assert_eq!(cell(&files, 9, 2), text("0mins 2secs"));
+}
+
 #[test]
 fn an_original_save_is_imported_into_its_slot_and_left_where_it_is() {
     let files = Files::default();

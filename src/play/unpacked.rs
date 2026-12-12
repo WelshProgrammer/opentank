@@ -47,7 +47,8 @@ fn unpack() -> Arc<Unpack> {
     unpack
 }
 
-/// The game's files in the shared unpack, for a test that only reads them.
+/// The game's files in the shared unpack, for a test that only reads them. A game started
+/// there leaves the high score table its start makes.
 pub(super) fn shared() -> (Kept, Data) {
     let unpack = unpack();
     let data = Data::at(unpack.dir.path());
@@ -60,8 +61,8 @@ pub(super) fn shared() -> (Kept, Data) {
 
 /// The game's files in a folder of the test's own, for a test that writes its settings or
 /// a quicksave there. Each file is a hard link to the shared unpack's, so a test may
-/// replace one but never write into it; the settings and the quicksave are files the
-/// unpack lacks.
+/// replace one but never write into it; the settings, the quicksave and the high score table
+/// are files the unpack lacks.
 pub(super) fn own() -> (Kept, Data) {
     let unpack = unpack();
     let own = TempDir::new();

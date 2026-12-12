@@ -20,7 +20,7 @@ mod options;
 mod picture;
 mod progress;
 mod saves;
-mod scores;
+pub mod scores;
 mod screen;
 mod sheet;
 mod sliders;

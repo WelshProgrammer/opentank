@@ -20,10 +20,11 @@ const AUDIO: &str = "data/audio";
 /// Where the unpack puts the movies.
 const MOVIES: &str = "data/movies";
 
-/// The game's settings file, at the top of the folder.
+/// The original's settings file, at the top of the folder when the player has one there. The
+/// unpack writes none.
 const SETTINGS: &str = "tank.ini";
 
-/// The engine's settings file, beside the game's.
+/// The engine's settings file, at the top of the folder.
 const CONFIG: &str = "opentank.toml";
 
 /// The quicksave, beside the engine's settings file.
@@ -121,7 +122,7 @@ impl Data {
     ///
     /// # Errors
     ///
-    /// When the file cannot be read.
+    /// When the file cannot be read. A folder the unpack wrote has none.
     pub fn read_settings(&self) -> std::io::Result<String> {
         let bytes = std::fs::read(self.data.join(SETTINGS))?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())

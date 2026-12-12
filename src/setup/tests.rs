@@ -315,9 +315,11 @@ fn a_merge_keeps_what_the_set_up_did_not_write_and_replaces_what_it_did() {
     let from = dir.path().join("from");
     let to = dir.path().join("to");
     write(&from.join(PACK), b"new pack");
-    write(&from.join("tank.ini"), b"new ini");
+    write(&from.join("usamap.txt"), b"new key map");
     write(&from.join("movies/intro.avi"), b"movie");
+    write(&to.join("usamap.txt"), b"old key map");
     write(&to.join("tank.ini"), b"old ini");
+    write(&to.join("data/hstable"), b"old scores");
     write(&to.join("opentank.toml"), b"settings");
     write(&to.join("data/saves/game0.sav"), b"save");
     write(&to.join("movies"), b"a file where a folder goes");
@@ -325,7 +327,9 @@ fn a_merge_keeps_what_the_set_up_did_not_write_and_replaces_what_it_did() {
     assert!(!from.exists());
     for (path, bytes) in [
         (PACK, &b"new pack"[..]),
-        ("tank.ini", b"new ini"),
+        ("usamap.txt", b"new key map"),
+        ("tank.ini", b"old ini"),
+        ("data/hstable", b"old scores"),
         ("opentank.toml", b"settings"),
         ("data/saves/game0.sav", b"save"),
         ("movies/intro.avi", b"movie"),
@@ -378,7 +382,7 @@ impl Asker for Scripted {
     fn unpack(&mut self, source: &Source, output: &Path) -> Result<(), Box<dyn Error>> {
         self.unpacked.push((source.clone(), output.to_path_buf()));
         write(&output.join(PACK), b"pack");
-        write(&output.join("tank.ini"), b"[WORLD]");
+        write(&output.join("usamap.txt"), b"a key map");
         if self.fail_unpack {
             return Err("the disk is full".into());
         }

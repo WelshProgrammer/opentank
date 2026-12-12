@@ -1,4 +1,4 @@
-//! The engine's own settings file, `opentank.toml`, beside the game's `tank.ini`.
+//! The engine's own settings file, `opentank.toml`, at the top of the game's folder.
 //!
 //! - `[sound]`: `effects` and `music`, `true` or `false`, and `effects_volume` and
 //!   `music_volume`, 0 to 100.
@@ -255,10 +255,12 @@ fn table_mut<'a>(document: &'a mut DocumentMut, name: &'static str) -> Result<&'
         .ok_or(Malformed::NotATable(name))
 }
 
-/// The settings a game starts with, from the folder of `data`. With no `opentank.toml` the
-/// sound settings come from `tank.ini`, read as the original reads it, and the rest are the
-/// shipped ones. With neither file the game has its shipped settings. A malformed
-/// `opentank.toml` also gives the shipped settings, with a warning.
+/// The settings a game starts with, from the folder of `data`. With neither `opentank.toml`
+/// nor `tank.ini` there, as the unpack leaves the folder, the game has its shipped settings.
+/// With no `opentank.toml` and a `tank.ini` the player has put there, the original's own or an
+/// earlier unpack's, the sound settings come from it, read as the original reads it, and the
+/// rest are the shipped ones. A malformed `opentank.toml` gives the shipped settings, with a
+/// warning, and so does a `tank.ini` that is there and cannot be read.
 pub fn load(data: &Data) -> Config {
     let sound = match data.read_config() {
         Ok(text) => {
@@ -267,16 +269,17 @@ pub fn load(data: &Data) -> Config {
                 Config::default()
             });
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => data.read_settings().map_or_else(
-            |error| {
-                tracing::warn!("the shipped sound settings are used: tank.ini: {error}");
-                Settings::default()
-            },
-            |text| {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => match data.read_settings() {
+            Ok(text) => {
                 tracing::info!("the sound settings are taken from tank.ini");
                 Settings::parse(&text)
-            },
-        ),
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings::default(),
+            Err(error) => {
+                tracing::warn!("the shipped sound settings are used: tank.ini: {error}");
+                Settings::default()
+            }
+        },
         Err(error) => {
             tracing::warn!("the shipped settings are used: opentank.toml: {error}");
             Settings::default()

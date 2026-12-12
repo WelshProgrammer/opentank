@@ -56,6 +56,8 @@ pub(super) trait Driver {
     /// The front end's input for a pass on `screen`, in place of the pointer and the buttons
     /// read since the pass before.
     fn front_input(&mut self, screen: Screen) -> Option<Input>;
+    /// A whole key code for the front end's pass, which takes it ahead of the keyboard's.
+    fn front_key(&mut self) -> Option<u16>;
     /// Whether the run has done what it was driven to do, which ends the front end's loop
     /// before its pass is shown.
     fn finished(&self) -> bool;

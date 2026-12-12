@@ -4,12 +4,22 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use crate::cabinet::Cabinet;
 use crate::disc::Disc;
-use crate::iso9660::Volume;
+use crate::installer::{DataTrack, GameCabinet};
 use tt_formats::Parse;
 use tt_formats::kali::Pack;
 use tt_formats::level::Level;
+use tt_formats::raw::raw_enum;
+
+raw_enum! {
+    /// A pressing of the retail CD, named by the length of its data track in sectors.
+    pub enum Pressing(u32) as "data track length" {
+        /// Interplay's pressing of November 2000.
+        Of2000 = 45_480,
+        /// The first release, of August 1999.
+        Of1999 = 127_478,
+    }
+}
 
 /// The variable that names the image: the path of an `.mds` descriptor or a `.cue` sheet.
 pub const IMAGE_VARIABLE: &str = "OPENTANK_IMAGE";
@@ -26,6 +36,18 @@ pub fn image() -> PathBuf {
         .into()
 }
 
+/// The pressing the image is of.
+///
+/// # Panics
+///
+/// When the image is missing or is neither pressing.
+#[must_use]
+pub fn pressing() -> Pressing {
+    let disc = Disc::open(image()).expect("the image opens");
+    let sectors = disc.data_track().expect("a data track").sectors();
+    Pressing::try_from(sectors).expect("the image is one of the two pressings")
+}
+
 /// `tankdata.bin`, extracted from the cabinet on the image the first time a test of the
 /// binary asks for it.
 ///
@@ -37,30 +59,16 @@ pub fn tankdata() -> &'static [u8] {
     static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
     BYTES.get_or_init(|| {
         let disc = Disc::open(image()).expect("the image opens");
-        let mut data = disc
-            .data_track()
-            .expect("a data track")
-            .open_data()
-            .expect("the track opens");
-        let volume = Volume::read(&mut data).expect("the volume reads");
-        let header = volume
-            .find("Install/data1.hdr")
-            .expect("the cabinet header is on the disc");
-        let cabinet = Cabinet::parse(&volume.read_file(&mut data, header).expect("the header reads"))
-            .expect("the header parses");
-        let file = cabinet
+        let source = DataTrack::read(disc.data_track().expect("a data track")).expect("the volume reads");
+        let game = GameCabinet::open(&source).expect("the cabinet is on the disc");
+        let file = game
+            .cabinet()
             .files()
             .iter()
             .find(|file| file.name() == "tankdata.bin")
             .expect("the cabinet holds tankdata.bin");
-        let entry = volume
-            .find("Install/data1.cab")
-            .expect("the cabinet is on the disc");
-        let mut cab = volume.open(&mut data, entry).expect("the cabinet opens");
         let mut bytes = Vec::new();
-        cabinet
-            .extract(&mut cab, file, &mut bytes)
-            .expect("tankdata.bin extracts");
+        game.extract(file, &mut bytes).expect("tankdata.bin extracts");
         bytes
     })
 }

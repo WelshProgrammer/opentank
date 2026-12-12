@@ -1,0 +1,15 @@
+---
+source: crates/tt-disc/src/cabinet/tests.rs
+expression: listing(&cabinet)
+---
+file "game.exe" in "": 9 bytes, stored true, checksum false
+file "pack.bin" in "data": 30000 bytes, stored true, checksum false
+file "intro.avi" in "data\\movies": 7 bytes, stored true, checksum false
+file "win.wav" in "data\\audio": 8 bytes, stored true, checksum false
+file "" in "saves": 0 bytes, stored false, checksum false
+file "remove.exe" in "": 14 bytes, stored true, checksum false
+group "Game": files 0..5
+group "Remover": files 5..6
+component "Program" to "<TARGETDIR>": ["Game"]
+component "Remover" to "<TARGETDIR>\\remove": ["Remover"]
+component "Nothing" to "": []

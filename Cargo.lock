@@ -1158,6 +1158,7 @@ version = "0.1.0"
 dependencies = [
  "bitflags",
  "flate2",
+ "insta",
  "md-5 0.11.0",
  "sha2",
  "thiserror",

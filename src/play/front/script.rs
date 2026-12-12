@@ -1,5 +1,5 @@
-//! Scripted input for tests of the whole front end: clicks at places, waits for screens
-//! and keys that end movies, in place of the mouse and the keyboard, with the screens the
+//! Scripted input for tests of the whole front end: clicks at places, waits for screens,
+//! keys and keys that end movies, in place of the mouse and the keyboard, with the screens the
 //! front end showed kept in order, and the level played won after a number of steps.
 
 use std::collections::VecDeque;
@@ -21,6 +21,8 @@ pub(super) enum Step {
     Click(i32, i32),
     /// Lets this many passes go by.
     Wait(u16),
+    /// Presses the key of this code, as the front end takes it off the key ring.
+    Key(u16),
     /// Lets the movie showing play this long, then presses Space.
     Movie(Duration),
 }
@@ -87,6 +89,14 @@ impl Driver for Script {
             }
             _ => Some(Input::default()),
         }
+    }
+
+    fn front_key(&mut self) -> Option<u16> {
+        let Some(Step::Key(code)) = self.steps.front().copied() else {
+            return None;
+        };
+        self.steps.pop_front();
+        Some(code)
     }
 
     fn finished(&self) -> bool {

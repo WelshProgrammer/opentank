@@ -11,17 +11,27 @@ use crate::strings::ENTER_NAME;
 use crate::typing::{TEXT_CURSOR, Target, Typing, set, visible};
 use crate::{FrontEnd, Mode};
 
-/// The table's file.
-const FILE: &str = "data\\hstable";
+/// The table's file, named as [`Storage`](crate::Storage) names it.
+pub const FILE: &str = "data\\hstable";
 
 /// A block of the file, one level's table: 30 cells of 150 16-bit characters, ten rows of
 /// name, score and time.
 const BLOCK: usize = 9_000;
+/// The blocks of the file: eight for each of the four eras and eight that training and the
+/// time trial share.
+const BLOCKS: usize = 40;
+/// The byte the file ends with, after its last block.
+const LAST_BYTE: u8 = 26;
 const CELL: usize = 150;
 const CELL_BYTES: usize = 2 * CELL;
 const COLUMNS: usize = 3;
 const ROWS: usize = 10;
 const CELLS: usize = ROWS * COLUMNS;
+
+/// The cells of a row, in order.
+const NAME: usize = 0;
+const SCORE: usize = 1;
+const TIME: usize = 2;
 
 /// The first block of training and the time trial, which share it.
 const SHARED_BLOCKS: usize = 32;
@@ -33,6 +43,47 @@ const SECONDS: &str = "secs";
 
 /// Where the seconds of a time text are read from: its sixth character.
 const SECONDS_AT: usize = 5;
+
+/// The rows of a table the engine makes ([`fresh_file`]), best first. Every row has the name
+/// [`FRESH_NAME`]. A campaign level's rows score [`FRESH_BOTTOM_SCORE`] at the bottom and
+/// [`FRESH_SCORE_STEP`] more with each row up, and all show [`FRESH_CAMPAIGN_TIME`], in
+/// minutes and seconds, which a campaign result is never ranked by. The rows of a block that
+/// training and the time trial share score [`FRESH_TRIAL_SCORE`], so a time trial won with any
+/// score is ranked by its time alone, and have [`FRESH_TRIAL_SECONDS`] of time left.
+const FRESH_NAME: &str = "DMA DESIGN";
+const FRESH_BOTTOM_SCORE: u32 = 0;
+const FRESH_SCORE_STEP: u32 = 5_000;
+const FRESH_CAMPAIGN_TIME: (u32, u32) = (59, 59);
+const FRESH_TRIAL_SCORE: u32 = 0;
+const FRESH_TRIAL_SECONDS: [u32; ROWS] = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+
+/// The whole file of a table as the engine makes it for a game folder that has none: every
+/// block full of the engine's own rows, best first, then the last byte.
+#[must_use]
+pub fn fresh_file() -> Vec<u8> {
+    let from_the_bottom: Vec<u32> = (0..)
+        .map(|rows_up| FRESH_BOTTOM_SCORE + FRESH_SCORE_STEP * rows_up)
+        .take(ROWS)
+        .collect();
+    let campaign = Table::fresh(
+        from_the_bottom
+            .into_iter()
+            .rev()
+            .map(|score| (score, FRESH_CAMPAIGN_TIME)),
+    );
+    let shared = Table::fresh(
+        FRESH_TRIAL_SECONDS
+            .into_iter()
+            .map(|seconds| (FRESH_TRIAL_SCORE, (0, seconds))),
+    );
+    let mut bytes = Vec::with_capacity(BLOCKS * BLOCK + 1);
+    for block in 0..BLOCKS {
+        let table = if block < SHARED_BLOCKS { &campaign } else { &shared };
+        bytes.extend_from_slice(&table.bytes);
+    }
+    bytes.push(LAST_BYTE);
+    bytes
+}
 
 /// A level's time as the original splits the clock up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -72,6 +123,19 @@ impl Default for Table {
 }
 
 impl Table {
+    /// A block whose rows, from the top, have the name [`FRESH_NAME`] and the score and the
+    /// time, in minutes and seconds, that `rows` gives each.
+    fn fresh(rows: impl Iterator<Item = (u32, (u32, u32))>) -> Self {
+        let mut table = Self::default();
+        for (row, (score, (minutes, seconds))) in rows.take(ROWS).enumerate() {
+            let first = row * COLUMNS;
+            table.set_cell(first + NAME, &units(FRESH_NAME));
+            table.set_cell(first + SCORE, &units(&score.to_string()));
+            table.set_cell(first + TIME, &time_text(minutes, seconds));
+        }
+        table
+    }
+
     /// The 150 characters of cell `cell`.
     fn cell(&self, cell: usize) -> Vec<u16> {
         let bytes = &self.bytes[cell * CELL_BYTES..(cell + 1) * CELL_BYTES];
@@ -233,9 +297,9 @@ impl FrontEnd<'_> {
         let seconds = seconds_of(&time_bytes(minutes, time.seconds));
         self.read_scores();
         let row = (0..ROWS).find(|row| {
-            let row_score = atoi(&self.scores.narrow(row * COLUMNS + 1)).cast_unsigned();
+            let row_score = atoi(&self.scores.narrow(row * COLUMNS + SCORE)).cast_unsigned();
             if timed {
-                seconds_of(&self.scores.narrow(row * COLUMNS + 2)) < seconds && row_score <= score
+                seconds_of(&self.scores.narrow(row * COLUMNS + TIME)) < seconds && row_score <= score
             } else {
                 row_score < score
             }
@@ -251,11 +315,11 @@ impl FrontEnd<'_> {
         );
         self.scores.bytes[first..first + COLUMNS * CELL_BYTES].fill(0);
         self.scores
-            .set_cell(row * COLUMNS + 1, &units(&score.to_string()));
+            .set_cell(row * COLUMNS + SCORE, &units(&score.to_string()));
         self.draw_scores();
         let written = minutes.wrapping_add(time.hours.wrapping_mul(60));
         self.scores
-            .set_cell(row * COLUMNS + 2, &time_text(written, time.seconds));
+            .set_cell(row * COLUMNS + TIME, &time_text(written, time.seconds));
         self.draw_scores();
         self.type_score_name(row);
         true
@@ -265,7 +329,7 @@ impl FrontEnd<'_> {
     /// cursor, drawn in the lit style, for the name to be typed.
     fn type_score_name(&mut self, row: usize) {
         self.write_string(ENTER_NAME);
-        let cell = row * COLUMNS;
+        let cell = row * COLUMNS + NAME;
         let mut name = vec![0; CELL];
         set(&mut name, 0, TEXT_CURSOR);
         self.scores.set_cell(cell, &name);
@@ -283,7 +347,7 @@ impl FrontEnd<'_> {
     /// Ends a high score's name, `name`, for `row`: the cell takes it and is drawn again, the
     /// block is written back, and the palette cycling starts.
     pub(crate) fn end_score(&mut self, row: usize, name: &[u16]) {
-        let cell = row * COLUMNS;
+        let cell = row * COLUMNS + NAME;
         self.scores.set_cell(cell, visible(name));
         self.draw_cell(cell);
         self.write_scores();

@@ -1,5 +1,6 @@
-//! Unpacks synthetic images built in code: a small cabinet inside a small ISO 9660 volume, with
-//! two audio tracks after it. None of it is game data.
+//! Unpacks synthetic images built in code: a small cabinet inside a small ISO 9660 volume, laid
+//! out as either pressing of the CD lays it out, with two audio tracks after it. None of it is
+//! game data.
 
 mod common;
 
@@ -8,14 +9,19 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use common::assert_decodes_to;
 
+use sha2::{Digest as _, Sha256};
 use tt_assets::{
-    Error, FRAME_PATH, NoProgress, Progress, Unpacked, is_mounted_cd, track_path, unpack, unpack_folder,
+    Error, FRAME_PATH, KnownFile, NoProgress, Progress, Unpacked, is_mounted_cd, track_path, unpack,
+    unpack_against, unpack_folder, unpack_folder_against,
 };
 use tt_disc::bmp::Bitmap;
+use tt_disc::cabinet::Build;
 use tt_disc::disc::{DATA_SECTOR_BYTES, RAW_SECTOR_BYTES};
 use tt_disc::testutil::{
-    CabinetComponent, CabinetFile, MdsEntry, cabinet_with_components, iso, mds, pattern, raw_mode1,
+    CabinetComponent, CabinetFile, CabinetSpec, MdsEntry, cabinet_with_components, iso, mds, pattern,
+    raw_mode1,
 };
+use tt_formats::hash::hex;
 use tt_formats::testutil::TempDir;
 
 const AUDIO_SECTORS: u32 = 4;
@@ -81,6 +87,7 @@ fn game_groups(tankdata: &[u8]) -> Vec<(&str, Vec<CabinetFile<'_>>)> {
                 CabinetFile::packed("tank.ini", b"[WORLD]"),
                 CabinetFile::packed("game.exe", b"a program"),
                 CabinetFile::packed("sound.DLL", b"a library"),
+                CabinetFile::packed("keys.txt", b"a key map"),
                 CabinetFile::placeholder("saves"),
             ],
         ),
@@ -88,6 +95,107 @@ fn game_groups(tankdata: &[u8]) -> Vec<(&str, Vec<CabinetFile<'_>>)> {
         ("Drivers", vec![CabinetFile::packed("driver.sys", b"a driver")]),
         ("Extras", vec![CabinetFile::packed("extra.txt", b"an extra")]),
     ]
+}
+
+/// The components of [`first_pressing_groups`], as the 1999 pressing's game cabinet has them.
+const FIRST_PRESSING_COMPONENTS: [CabinetComponent<'static>; 3] = [
+    component("Program Files", "<TARGETDIR>", &["Program Executable Files"]),
+    component("Uninstaller Files", "<TARGETDIR>\\Uninstall", &["InstallerDLLs"]),
+    component("InstallerEreg", "<TARGETDIR>\\Ereg", &["InstallerEreg"]),
+];
+
+/// The files of [`game_groups`] as the 1999 pressing's game cabinet groups them: one group for
+/// the game, its files in their own folders, with a readme and without `tank.ini` and
+/// `hstable`, which that pressing keeps in another cabinet.
+fn first_pressing_groups(tankdata: &[u8]) -> Vec<(&str, Vec<CabinetFile<'_>>)> {
+    vec![
+        (
+            "Program Executable Files",
+            vec![
+                CabinetFile::packed("sound.DLL", b"a library"),
+                CabinetFile::packed("readme.txt", b"read me"),
+                CabinetFile::packed("game.exe", b"a program"),
+                CabinetFile::packed("keys.txt", b"a key map"),
+                CabinetFile::packed("tankdata.bin", tankdata).in_directory("data"),
+                CabinetFile::packed("intro.avi", b"a movie").in_directory("data\\movies"),
+                CabinetFile::packed("win.wav", b"a jingle").in_directory("data\\audio"),
+                CabinetFile::placeholder("saves"),
+            ],
+        ),
+        (
+            "InstallerEreg",
+            vec![CabinetFile::packed("register.dat", b"a form")],
+        ),
+        (
+            "InstallerDLLs",
+            vec![
+                CabinetFile::packed("remove.exe", b"an uninstaller"),
+                CabinetFile::packed("remove.dat", b"its list"),
+            ],
+        ),
+    ]
+}
+
+/// The files an image of the 1999 layout is checked against: each installed path with the
+/// length and the SHA-256 of its contents.
+struct Known(Vec<(&'static str, u64, String)>);
+
+impl Known {
+    fn of(files: &[(&'static str, &[u8])]) -> Self {
+        Self(
+            files
+                .iter()
+                .map(|(path, contents)| (*path, contents.len() as u64, hex(&Sha256::digest(contents))))
+                .collect(),
+        )
+    }
+
+    fn files(&self) -> Vec<KnownFile<'_>> {
+        self.0
+            .iter()
+            .map(|(path, bytes, sha256)| KnownFile {
+                path,
+                bytes: *bytes,
+                sha256,
+            })
+            .collect()
+    }
+}
+
+/// The files the unpack writes from [`first_pressing_groups`], and `program` as the game's
+/// program.
+fn first_pressing_known(tankdata: &[u8], program: &[u8]) -> Known {
+    Known::of(&[
+        ("tanktics.exe", program),
+        ("keys.txt", b"a key map"),
+        ("data/tankdata.bin", tankdata),
+        ("data/movies/intro.avi", b"a movie"),
+        ("data/audio/win.wav", b"a jingle"),
+    ])
+}
+
+/// The cabinet of `groups` as the 1999 pressing has it: one file with its header at the front
+/// and no checksums.
+fn one_file(groups: &Groups<'_>) -> Vec<u8> {
+    CabinetSpec {
+        build: Build::Plain,
+        groups,
+        components: &FIRST_PRESSING_COMPONENTS,
+    }
+    .one_file()
+}
+
+/// The user data of a data track laid out as the 1999 pressing's: the cabinet of `groups` in
+/// one file.
+fn first_pressing_track(groups: &Groups<'_>) -> Vec<u8> {
+    let game = one_file(groups);
+    let mut image = iso(
+        "SYNTHETIC",
+        &[("Install/data1.cab", &game), ("autorun.inf", b"[autorun]")],
+        true,
+    );
+    image.resize(image.len().next_multiple_of(DATA_SECTOR_BYTES), 0);
+    image
 }
 
 /// The user data of a data track holding `groups` as the installer's cabinet.
@@ -182,14 +290,12 @@ fn assert_unpacked(output: &Path, unpacked: &Unpacked) {
         [
             "data/movies/intro.avi",
             "data/tankdata.bin",
-            "data/hstable",
             "data/audio/win.wav",
-            "tank.ini"
+            "keys.txt"
         ]
     );
-    assert_eq!(read(output, "tank.ini"), b"[WORLD]");
+    assert_eq!(read(output, "keys.txt"), b"a key map");
     assert_eq!(read(output, "data/tankdata.bin"), tankdata());
-    assert_eq!(read(output, "data/hstable"), b"scores");
     assert_eq!(read(output, "data/movies/intro.avi"), b"a movie");
     assert_eq!(read(output, "data/audio/win.wav"), b"a jingle");
     assert_eq!(unpacked.files[1].bytes, 30_000);
@@ -203,6 +309,8 @@ fn assert_unpacked(output: &Path, unpacked: &Unpacked) {
         "manual.pdf",
         "saves",
         "driver.sys",
+        "tank.ini",
+        "data/hstable",
         "data/audio/hstable",
     ] {
         assert!(!output.join(left_out).exists(), "{left_out}");
@@ -448,4 +556,261 @@ fn the_frame_round_the_movies_comes_from_bitmap_122_of_the_program() {
         &NoProgress,
     );
     assert!(unpacked.unwrap().frame.is_err());
+}
+
+/// The path, length and hash of each file, in order of path.
+fn by_path(unpacked: &Unpacked) -> Vec<&tt_assets::UnpackedFile> {
+    let mut files: Vec<_> = unpacked.files.iter().collect();
+    files.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+    files
+}
+
+/// The names in `folder` as the file system has them.
+fn names_in(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+#[test]
+fn the_1999_layout_unpacks_to_the_files_of_the_2000_layout() {
+    let dir = TempDir::new();
+    let tankdata = tankdata();
+    let later = game_groups(&tankdata);
+    let from_later = unpack(
+        &write_mds(&dir, &data_track(&borrowed(&later))),
+        &dir.path().join("later"),
+        &NoProgress,
+    )
+    .unwrap();
+
+    let first = first_pressing_groups(&tankdata);
+    let known = first_pressing_known(&tankdata, b"");
+    let user = first_pressing_track(&borrowed(&first));
+    let output = dir.path().join("first");
+    let progress = Counted::default();
+    let unpacked = unpack_against(&write_cue(&dir, &user), &output, &known.files(), &progress).unwrap();
+
+    let paths: Vec<&str> = unpacked.files.iter().map(|file| file.path.as_str()).collect();
+    insta::assert_snapshot!(paths.join("\n"), @"
+    keys.txt
+    data/tankdata.bin
+    data/movies/intro.avi
+    data/audio/win.wav
+    ");
+    assert_eq!(by_path(&unpacked), by_path(&from_later));
+    assert_eq!(unpacked.tracks, from_later.tracks);
+    assert_eq!(names_in(&output), ["cd", "data", "keys.txt"]);
+    assert_eq!(
+        names_in(&output.join("data")),
+        ["audio", "movies", "tankdata.bin"]
+    );
+    assert_eq!(progress.written.into_inner(), progress.total.into_inner());
+    assert!(!has_partial_files(&output));
+}
+
+#[test]
+fn the_settings_and_the_high_score_table_are_left_out_of_either_layout() {
+    let dir = TempDir::new();
+    let tankdata = tankdata();
+    let mut first = first_pressing_groups(&tankdata);
+    first[0].1.extend([
+        CabinetFile::packed("Tank.ini", b"[WORLD]"),
+        CabinetFile::packed("HSTABLE", b"scores").in_directory("data"),
+    ]);
+    let later = game_groups(&tankdata);
+    let known = first_pressing_known(&tankdata, b"");
+    let images = [
+        write_cue(&dir, &first_pressing_track(&borrowed(&first))),
+        write_mds(&dir, &data_track(&borrowed(&later))),
+    ];
+    for image in images {
+        let output = dir.path().join("out");
+        let unpacked = unpack_against(&image, &output, &known.files(), &NoProgress).unwrap();
+        assert_eq!(unpacked.files.len(), 4, "{}", image.display());
+        assert_eq!(names_in(&output), ["cd", "data", "keys.txt"]);
+        assert_eq!(
+            names_in(&output.join("data")),
+            ["audio", "movies", "tankdata.bin"]
+        );
+        std::fs::remove_dir_all(&output).unwrap();
+    }
+}
+
+#[test]
+fn a_mounted_cd_of_the_1999_layout_unpacks_without_a_header_file() {
+    let dir = TempDir::new();
+    let tankdata = tankdata();
+    let first = first_pressing_groups(&tankdata);
+    let cd = dir.path().join("cd");
+    std::fs::create_dir_all(cd.join("INSTALL")).unwrap();
+    std::fs::write(cd.join("INSTALL/DATA1.CAB"), one_file(&borrowed(&first))).unwrap();
+    assert!(is_mounted_cd(&cd));
+    let known = first_pressing_known(&tankdata, b"");
+    let output = dir.path().join("out");
+    let unpacked = unpack_folder_against(&cd, &output, &known.files(), &NoProgress).unwrap();
+    assert_eq!(unpacked.files.len(), 4);
+    assert_eq!(unpacked.tracks.len(), 0);
+    assert_eq!(read(&output, "data/tankdata.bin"), tankdata);
+    assert_eq!(read(&output, "keys.txt"), b"a key map");
+}
+
+#[test]
+fn a_cabinet_with_no_header_anywhere_is_refused() {
+    let dir = TempDir::new();
+    let tankdata = tankdata();
+    let groups = game_groups(&tankdata);
+    let (_, volume) = cabinet_with_components(&borrowed(&groups), &COMPONENTS);
+    let cd = dir.path().join("cd");
+    std::fs::create_dir_all(cd.join("Install")).unwrap();
+    std::fs::write(cd.join("Install/data1.cab"), volume).unwrap();
+    assert!(!is_mounted_cd(&cd));
+    let error = unpack_folder(&cd, &dir.path().join("out"), &NoProgress).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "the image is not the Tanktics CD: Install/data1.cab carries no header and has no .hdr file beside it"
+    );
+}
+
+#[test]
+fn a_cabinet_folder_that_would_leave_the_output_folder_is_refused() {
+    let dir = TempDir::new();
+    let tankdata = tankdata();
+    let mut first = first_pressing_groups(&tankdata);
+    first[0]
+        .1
+        .push(CabinetFile::packed("escaped.bin", b"out").in_directory("data\\..\\.."));
+    let known = first_pressing_known(&tankdata, b"");
+    let user = first_pressing_track(&borrowed(&first));
+    let output = dir.path().join("out");
+    let result = unpack_against(&write_mds(&dir, &user), &output, &known.files(), &NoProgress);
+    assert!(matches!(result, Err(Error::UnsafeName(_))), "{result:?}");
+    assert!(!output.exists());
+    assert!(!dir.path().join("escaped.bin").exists());
+}
+
+#[test]
+fn the_frame_comes_from_the_program_of_the_1999_layout() {
+    let mut dib = Vec::new();
+    for value in [40_u32, 1, 1] {
+        dib.extend(value.to_le_bytes());
+    }
+    dib.extend([1, 0, 8, 0]);
+    for value in [0_u32, 0, 0, 0, 1, 0] {
+        dib.extend(value.to_le_bytes());
+    }
+    dib.extend([10, 20, 30, 0, 0, 0, 0, 0]);
+    let program = tt_disc::pe::build::image(false, &[(122, &dib)]);
+    let dir = TempDir::new();
+    let tankdata = tankdata();
+    let mut first = first_pressing_groups(&tankdata);
+    first[0].1.push(CabinetFile::packed("tanktics.exe", &program));
+    let known = first_pressing_known(&tankdata, &program);
+    let image = write_mds(&dir, &first_pressing_track(&borrowed(&first)));
+    let output = dir.path().join("out");
+    let unpacked = unpack_against(&image, &output, &known.files(), &NoProgress).unwrap();
+    assert_eq!(unpacked.frame.unwrap().path, FRAME_PATH);
+    let bitmap = Bitmap::parse(&read(&output, FRAME_PATH)).unwrap();
+    assert_eq!((bitmap.width, bitmap.height), (1, 1));
+    assert!(!output.join("tanktics.exe").exists());
+
+    let other = first_pressing_known(&tankdata, b"some other program");
+    let output = dir.path().join("other program");
+    let result = unpack_against(&image, &output, &other.files(), &NoProgress);
+    assert!(
+        matches!(&result, Err(Error::Mismatch { path, .. }) if path == "tanktics.exe"),
+        "{result:?}"
+    );
+    assert!(!output.join(FRAME_PATH).exists());
+
+    let unlisted = Known(known.0.iter().skip(1).cloned().collect());
+    let result = unpack_against(
+        &image,
+        &dir.path().join("unlisted program"),
+        &unlisted.files(),
+        &NoProgress,
+    );
+    assert!(
+        matches!(&result, Err(Error::Unchecked(path)) if path == "tanktics.exe"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn a_file_with_no_checksum_that_differs_from_the_known_one_is_refused_and_not_left_behind() {
+    let tankdata = tankdata();
+    let first = first_pressing_groups(&tankdata);
+    let mut one_byte_off = tankdata.clone();
+    one_byte_off[20_000] ^= 1;
+    for other in [&one_byte_off[..], &tankdata[..29_999]] {
+        let dir = TempDir::new();
+        let known = first_pressing_known(other, b"");
+        let image = write_mds(&dir, &first_pressing_track(&borrowed(&first)));
+        let output = dir.path().join("out");
+        let error = unpack_against(&image, &output, &known.files(), &NoProgress).unwrap_err();
+        assert!(
+            matches!(&error, Error::Mismatch { path, .. } if path == "data/tankdata.bin"),
+            "{error:?}"
+        );
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "data/tankdata.bin (30000 bytes, SHA-256 {}) matches neither a checksum, since the \
+                 cabinet records none, nor the known release: the image is damaged or holds a release \
+                 that is not supported",
+                hex(&Sha256::digest(&tankdata))
+            )
+        );
+        assert!(!output.join("data/tankdata.bin").exists());
+        assert!(!has_partial_files(&output));
+    }
+}
+
+#[test]
+fn a_file_with_no_checksum_that_the_known_files_lack_is_refused_before_anything_is_written() {
+    let dir = TempDir::new();
+    let tankdata = tankdata();
+    let first = first_pressing_groups(&tankdata);
+    let image = write_mds(&dir, &first_pressing_track(&borrowed(&first)));
+    let known = first_pressing_known(&tankdata, b"");
+    let without_movie = Known(
+        known
+            .0
+            .iter()
+            .filter(|(path, ..)| *path != "data/movies/intro.avi")
+            .cloned()
+            .collect(),
+    );
+    let output = dir.path().join("out");
+    let error = unpack_against(&image, &output, &without_movie.files(), &NoProgress).unwrap_err();
+    assert!(
+        matches!(&error, Error::Unchecked(path) if path == "data/movies/intro.avi"),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "data/movies/intro.avi has no checksum in the cabinet and is not a file of the known release, \
+         so its contents cannot be checked"
+    );
+    assert!(!output.exists());
+
+    let result = unpack(&image, &output, &NoProgress);
+    assert!(
+        matches!(&result, Err(Error::Unchecked(path)) if path == "keys.txt"),
+        "the retail release has no such file: {result:?}"
+    );
+    assert!(!output.exists());
+}
+
+#[test]
+fn a_cabinet_that_records_checksums_is_not_held_to_the_known_files() {
+    let dir = TempDir::new();
+    let tankdata = tankdata();
+    let later = game_groups(&tankdata);
+    let image = write_mds(&dir, &data_track(&borrowed(&later)));
+    let unpacked = unpack_against(&image, &dir.path().join("out"), &[], &NoProgress).unwrap();
+    assert_unpacked(&dir.path().join("out"), &unpacked);
 }

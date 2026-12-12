@@ -35,6 +35,8 @@ On a big screen opentank shows more of the battlefield.
 
 - An image of the Tanktics retail CD: an Alcohol 120% `.mds` with its `.mdf`, or a `.cue` sheet with
   its `.bin` files, ripped from your own disc. The CD in a drive works too, but without the music.
+  Either pressing will do: the first release of 1999, which image collections list as
+  "Tanktics (USA)", or Interplay's of 2000. Both hold the same game.
 - `ffmpeg`, for the movies. opentank offers to fetch it when it is missing, and the game plays
   without the movies if you would rather skip them.
 
