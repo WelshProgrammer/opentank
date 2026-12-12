@@ -1,7 +1,6 @@
 //! The load and save screens: the slots' names, loading a slot and saving to one.
 
 use tt_formats::frontend::ItemKind;
-use tt_formats::report::{self, Scope};
 use tt_formats::sound::MenuMusic;
 
 use crate::campaign::{Campaign, Name, original_file, save_file};
@@ -35,41 +34,17 @@ impl FrontEnd<'_> {
     }
 
     /// The save in slot `slot`: opentank's file when the slot has one, else the original's
-    /// file imported, which writes it out as opentank's and leaves the original's as it is.
-    /// A file that is refused gives nothing, and is warned of once a screen.
+    /// file imported ([`FrontEnd::read_kept`]). A file of opentank's that is refused is set
+    /// aside, which leaves the slot to the original's file or empty.
     fn read_save(&mut self, slot: usize) -> Option<Campaign> {
-        let first = || report::first(Scope::Screen, file!(), line!(), &slot);
-        if let Some(bytes) = self.storage.read(&save_file(slot)) {
-            return Campaign::open(&bytes)
-                .inspect_err(|refused| {
-                    if first() {
-                        tracing::warn!(slot, "the save is not loaded: {refused}");
-                    }
-                })
-                .ok();
-        }
-        let bytes = self.storage.read(&original_file(slot))?;
-        match Campaign::from_original(&bytes) {
-            Ok(campaign) => {
-                tracing::info!(slot, "the original game's save is imported");
-                self.write_save(slot, &campaign);
-                Some(campaign)
-            }
-            Err(why) => {
-                if first() {
-                    tracing::warn!(slot, "the original game's save is not imported: {why}");
-                }
-                None
-            }
-        }
+        self.read_kept(&save_file(slot), &original_file(slot))
+            .ok()
+            .flatten()
     }
 
     /// Writes `campaign` as the save in slot `slot`.
     fn write_save(&mut self, slot: usize, campaign: &Campaign) {
-        match campaign.seal() {
-            Ok(bytes) => self.storage.write(&save_file(slot), &bytes),
-            Err(error) => tracing::warn!(slot, "the save is not written: {error}"),
-        }
+        self.write_kept(&save_file(slot), campaign);
     }
 
     /// Draws each slot's name, read from its save ([`FrontEnd::read_save`]), centred in its
@@ -111,8 +86,9 @@ impl FrontEnd<'_> {
     }
 
     /// Starts a save to slot item `index`, emptying the key ring. "ARE YOU SURE? Y/N" comes
-    /// before the name is typed when the slot holds a name, or a file of opentank's that is
-    /// refused. A file of the original's alone asks nothing, as a save never writes over it.
+    /// before the name is typed when the slot holds a name, or a file of opentank's that was
+    /// refused and could not be set aside. A file of the original's alone asks nothing, as a
+    /// save never writes over it.
     pub(crate) fn start_save(&mut self, index: usize) {
         let Some(slot) = self.slot_of(index) else {
             return;

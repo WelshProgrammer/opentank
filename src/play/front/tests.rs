@@ -121,8 +121,12 @@ fn the_first_stone_age_level_is_won_and_the_front_end_comes_back_to_the_map() {
     drop(session);
     let (seen, left) = script.seen();
     assert!(left.is_empty(), "steps left {left:?} after screens {seen:?}");
-    let table = std::fs::read(dir.path().join("data/hstable")).expect("the table was made");
-    assert_eq!(table.len(), tt_front::scores::fresh_file().len());
+    assert!(
+        !dir.path().join("data/hstable").exists(),
+        "no table in the original's layout is made"
+    );
+    let scores = std::fs::read(dir.path().join("saves/scores.sav")).expect("the result was kept");
+    assert!(scores.starts_with(b"OTHS"));
     assert!(
         in_order(
             &seen,

@@ -1,7 +1,6 @@
-//! The envelope of opentank's own save files, the campaign saves and the quicksave: a header
-//! in the clear and a scrambled payload, which keeps a save from being read or changed with a
-//! hex editor or by setting two saves side by side. Anyone with the source can still write a
-//! decoder.
+//! The envelope of opentank's own save files, the campaign saves, the high scores and the
+//! quicksave: a header in the clear and a scrambled payload, which keeps the content from being
+//! read or changed with a hex editor or by diff'ing two files side by side.
 //!
 //! | Bytes | What they hold |
 //! |---|---|
@@ -16,6 +15,10 @@
 //! The payload is the value in postcard, compressed as a zlib stream for a kind that asks for
 //! it. It is scrambled by an exclusive or with the bytes of a splitmix64 generator seeded with
 //! the checksum, so two saves that differ in one value differ all through.
+//!
+//! A [`Kind`] names a file's magic and formats and does the sealing and opening. A value kept
+//! in a save implements [`Save`], which names its kind and turns a save of an older format
+//! into the value.
 
 #[cfg(test)]
 mod tests;
@@ -76,6 +79,53 @@ pub struct Kind<const H: usize> {
     pub oldest: u16,
     /// Whether the payload is compressed.
     pub compressed: bool,
+}
+
+/// A value kept in a save of its own kind, whose own header is `H` bytes long.
+pub trait Save<const H: usize = 0>: Serialize + DeserializeOwned {
+    /// The kind of save that holds the value.
+    const KIND: Kind<H>;
+
+    /// The value of `opened`, a save of a format before [`Kind::format`]. A kind with one
+    /// format never gets here, and the default decodes the payload as the value itself.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused::Broken`] when the payload does not decode as what that format holds.
+    fn from_older(opened: &Opened<H>) -> Result<Self, Refused> {
+        opened.decode()
+    }
+
+    /// The bytes of a save of the value, with the kind's own `header`.
+    ///
+    /// # Errors
+    ///
+    /// When the value does not encode.
+    fn seal(&self, header: [u8; H]) -> Result<Vec<u8>, Unsealable> {
+        Self::KIND.seal(header, self)
+    }
+
+    /// The value of `opened`, whichever of the kind's formats it is of.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused::Broken`] when the payload does not decode as what its format holds.
+    fn of(opened: &Opened<H>) -> Result<Self, Refused> {
+        if opened.format == Self::KIND.format {
+            opened.decode()
+        } else {
+            Self::from_older(opened)
+        }
+    }
+
+    /// The value of save `bytes`, for a caller with no use for the header.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused`] as [`Kind::open`] gives it, and for a payload that does not decode.
+    fn open(bytes: &[u8]) -> Result<Self, Refused> {
+        Self::of(&Self::KIND.open(bytes)?)
+    }
 }
 
 /// Why a file does not open as a save of a kind.

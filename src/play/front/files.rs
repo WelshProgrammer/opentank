@@ -1,11 +1,9 @@
-//! The game's folder as the front end reads and writes it, and the high score table the engine
-//! makes there.
+//! The game's folder as the front end reads and writes it.
 
-use std::fs::{self, File};
-use std::io::{self, Write};
+use std::fs;
 use std::path::PathBuf;
 
-use tt_front::{Storage, scores};
+use tt_front::Storage;
 
 use crate::data::Data;
 
@@ -24,32 +22,6 @@ impl Files {
     fn path(&self, name: &str) -> PathBuf {
         self.0.join(name.to_lowercase().replace('\\', "/"))
     }
-
-    /// Makes the high score table when the folder has none, full of the engine's own rows
-    /// ([`scores::fresh_file`]). The unpack writes no table, so this is what a new game folder
-    /// gets. A table already there is left as it is, whatever it holds. When the table cannot
-    /// be made a warning is logged, and the game goes on as the original does with the file
-    /// missing: no result is kept.
-    pub(super) fn make_missing_scores(&self) {
-        let path = self.path(scores::FILE);
-        let made = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| {
-            match File::options().write(true).create_new(true).open(&path) {
-                Ok(mut file) => file
-                    .write_all(&scores::fresh_file())
-                    .inspect_err(|_| {
-                        let _ = fs::remove_file(&path);
-                    })
-                    .map(|()| true),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
-                Err(error) => Err(error),
-            }
-        });
-        match made {
-            Ok(true) => tracing::info!("{} is made with the engine's own rows", path.display()),
-            Ok(false) => {}
-            Err(error) => tracing::warn!("{} is not made: {error}", path.display()),
-        }
-    }
 }
 
 impl Storage for Files {
@@ -67,53 +39,69 @@ impl Storage for Files {
             tracing::warn!("{} is not written: {error}", path.display());
         }
     }
+
+    fn holds(&mut self, name: &str) -> bool {
+        self.path(name).exists()
+    }
+
+    fn rename(&mut self, name: &str, to: &str) -> bool {
+        let (from, to) = (self.path(name), self.path(to));
+        if to.exists() {
+            return false;
+        }
+        match fs::rename(&from, &to) {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::warn!("{} is not moved to {}: {error}", from.display(), to.display());
+                false
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use tracing::Level;
-    use tt_formats::testutil::{TempDir, logged};
+    use tt_formats::testutil::TempDir;
 
     use super::*;
 
-    /// The length of the table's file and the byte it ends with.
-    const TABLE_BYTES: usize = 360_001;
-    const LAST_BYTE: u8 = 26;
-
     #[test]
-    fn a_folder_with_no_table_gets_the_engine_s_own() {
+    fn a_name_is_read_and_written_in_lower_case_under_the_folder_and_its_folders_are_made() {
         let dir = TempDir::new();
         let mut files = Files::of(&Data::at(dir.path()));
-        assert_eq!(files.read(scores::FILE), None);
-        let ((), logs) = logged(|| files.make_missing_scores());
-        let table = fs::read(dir.path().join("data/hstable")).unwrap();
-        assert_eq!(table.len(), TABLE_BYTES);
-        assert_eq!(table.last(), Some(&LAST_BYTE));
-        assert_eq!(files.read(scores::FILE), Some(scores::fresh_file()));
-        let levels: Vec<Level> = logs.iter().map(|event| event.level).collect();
-        assert_eq!(levels, [Level::INFO]);
+        assert_eq!(files.read("SAVES\\SCORES.SAV"), None);
+        files.write("SAVES\\SCORES.SAV", b"scores");
+        assert_eq!(fs::read(dir.path().join("saves/scores.sav")).unwrap(), b"scores");
+        assert_eq!(files.read("SAVES\\SCORES.SAV"), Some(b"scores".to_vec()));
+        assert_eq!(files.read("saves\\scores.sav"), Some(b"scores".to_vec()));
     }
 
     #[test]
-    fn a_table_already_there_is_left_as_it_is() {
+    fn a_file_moves_to_a_free_name_and_never_over_another() {
         let dir = TempDir::new();
         let mut files = Files::of(&Data::at(dir.path()));
-        for kept in [&b"not a whole table"[..], b""] {
-            files.write(scores::FILE, kept);
-            let ((), logs) = logged(|| files.make_missing_scores());
-            assert_eq!(fs::read(dir.path().join("data/hstable")).unwrap(), kept);
-            assert_eq!(logs, []);
-        }
+        files.write("SAVES\\SCORES.SAV", b"scores");
+        assert!(files.holds("SAVES\\SCORES.SAV"));
+        assert!(!files.holds("SAVES\\bad_1_SCORES.SAV"));
+        assert!(files.rename("SAVES\\SCORES.SAV", "SAVES\\bad_1_SCORES.SAV"));
+        assert!(!files.holds("SAVES\\SCORES.SAV"));
+        assert_eq!(
+            fs::read(dir.path().join("saves/bad_1_scores.sav")).unwrap(),
+            b"scores"
+        );
+        files.write("SAVES\\SCORES.SAV", b"newer");
+        assert!(!files.rename("SAVES\\SCORES.SAV", "SAVES\\bad_1_SCORES.SAV"));
+        assert_eq!(files.read("SAVES\\SCORES.SAV"), Some(b"newer".to_vec()));
+        assert_eq!(files.read("SAVES\\bad_1_SCORES.SAV"), Some(b"scores".to_vec()));
+        assert!(!files.rename("SAVES\\NONE.SAV", "SAVES\\bad_1_NONE.SAV"));
     }
 
     #[test]
-    fn a_folder_that_cannot_be_written_gets_a_warning_and_no_table() {
+    fn a_file_that_cannot_be_written_is_left_out() {
         let dir = TempDir::new();
-        fs::write(dir.path().join("data"), b"a file where the folder goes").unwrap();
+        fs::write(dir.path().join("saves"), b"a file where the folder goes").unwrap();
         let mut files = Files::of(&Data::at(dir.path()));
-        let ((), logs) = logged(|| files.make_missing_scores());
-        let levels: Vec<Level> = logs.iter().map(|event| event.level).collect();
-        assert_eq!(levels, [Level::WARN]);
-        assert_eq!(files.read(scores::FILE), None);
+        files.write("SAVES\\SCORES.SAV", b"scores");
+        assert_eq!(files.read("SAVES\\SCORES.SAV"), None);
     }
 }

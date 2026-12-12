@@ -80,8 +80,7 @@ impl InstallGroup {
     const README: &'static str = "readme.txt";
 
     /// The original's settings file and its high score table, which the unpack takes from no
-    /// group. The engine keeps settings of its own and makes a table of its own when a game
-    /// starts without one.
+    /// group. The engine keeps settings and high scores of its own.
     pub const LEFT_TO_ENGINE: [&'static str; 2] = ["tank.ini", "hstable"];
 
     /// The group's name in the cabinet.

@@ -48,7 +48,7 @@ fn header_length() -> usize {
 #[test]
 fn a_campaign_comes_back_as_it_was_saved() {
     for saved in [campaign(false), campaign(true), cheated(false), cheated(true)] {
-        let bytes = saved.seal().unwrap();
+        let bytes = saved.seal([]).unwrap();
         assert_eq!(bytes[..6], [&b"OTCS"[..], &[2, 0]].concat());
         assert_eq!(Campaign::open(&bytes), Ok(saved));
     }
@@ -56,7 +56,7 @@ fn a_campaign_comes_back_as_it_was_saved() {
 
 #[test]
 fn a_campaign_save_with_any_one_byte_changed_is_refused() {
-    let bytes = campaign(true).seal().unwrap();
+    let bytes = campaign(true).seal([]).unwrap();
     for at in 0..bytes.len() {
         for flip in [1, 255] {
             let mut changed = bytes.clone();
@@ -68,8 +68,8 @@ fn a_campaign_save_with_any_one_byte_changed_is_refused() {
 
 #[test]
 fn two_saves_that_differ_in_one_value_do_not_line_up() {
-    let a = campaign(false).seal().unwrap();
-    let b = campaign(true).seal().unwrap();
+    let a = campaign(false).seal([]).unwrap();
+    let b = campaign(true).seal([]).unwrap();
     assert_eq!(a.len(), b.len());
     let mut run = 0;
     for (x, y) in a[header_length()..].iter().zip(&b[header_length()..]) {
@@ -80,7 +80,7 @@ fn two_saves_that_differ_in_one_value_do_not_line_up() {
 
 #[test]
 fn a_save_of_a_format_this_build_does_not_read_is_refused_as_another_version() {
-    let mut bytes = campaign(false).seal().unwrap();
+    let mut bytes = campaign(false).seal([]).unwrap();
     bytes[4] = 3;
     assert_eq!(
         Campaign::open(&bytes),
@@ -90,14 +90,6 @@ fn a_save_of_a_format_this_build_does_not_read_is_refused_as_another_version() {
             newest: 2
         })
     );
-}
-
-#[test]
-fn a_name_holds_at_most_20_characters_and_no_0() {
-    assert!(Name::try_from(vec![65; 20]).is_ok());
-    assert!(Name::try_from(vec![65; 21]).is_err());
-    assert!(Name::try_from(vec![65, 0, 65]).is_err());
-    assert_eq!(Name::of(&[66, 67, 0, 68]).characters(), [66, 67]);
 }
 
 #[test]

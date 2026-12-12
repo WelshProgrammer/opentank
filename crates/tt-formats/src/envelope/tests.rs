@@ -219,3 +219,58 @@ fn a_payload_that_does_not_decode_or_has_bytes_left_over_is_broken() {
         Err(Refused::Broken(_))
     ));
 }
+
+/// What format 1 of [`Named`]'s kind holds: the value without its name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Unnamed(u32);
+
+/// A value whose kind has two formats and a header of one byte.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Named(u32, String);
+
+impl Save<1> for Named {
+    const KIND: Kind<1> = Kind {
+        magic: *b"NAME",
+        format: 2,
+        oldest: 1,
+        compressed: false,
+    };
+
+    fn from_older(opened: &Opened<1>) -> Result<Self, Refused> {
+        let Unnamed(count) = opened.decode()?;
+        Ok(Self(count, "UNNAMED".to_owned()))
+    }
+}
+
+impl Save for Value {
+    const KIND: Kind<0> = PLAIN;
+}
+
+#[test]
+fn a_value_seals_and_opens_as_its_kind_does() {
+    let bytes = value().seal([]).unwrap();
+    assert_eq!(bytes, PLAIN.seal([], &value()).unwrap());
+    assert_eq!(Value::open(&bytes), Ok(value()));
+    assert_eq!(Value::open(b"TES"), Err(Refused::NotASave));
+    let other = PLAIN.seal([], &[255_u8; 3]).unwrap();
+    assert!(matches!(Value::open(&other), Err(Refused::Broken(_))));
+}
+
+#[test]
+fn a_value_of_an_older_format_comes_through_its_own_reading_of_it() {
+    let named = Named(7, "SEVEN".to_owned());
+    let bytes = named.seal([4]).unwrap();
+    let opened = Named::KIND.open(&bytes).unwrap();
+    assert_eq!(opened.header, [4]);
+    assert_eq!(Named::of(&opened), Ok(named));
+    assert_eq!(Named::open(&bytes), Ok(Named(7, "SEVEN".to_owned())));
+
+    let format_1 = Kind {
+        format: 1,
+        ..Named::KIND
+    };
+    let older = format_1.seal([4], &Unnamed(7)).unwrap();
+    assert_eq!(Named::open(&older), Ok(Named(7, "UNNAMED".to_owned())));
+    let newest_as_older = format_1.seal([4], &Named(7, "SEVEN".to_owned())).unwrap();
+    assert!(matches!(Named::open(&newest_as_older), Err(Refused::Broken(_))));
+}

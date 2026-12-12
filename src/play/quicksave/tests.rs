@@ -25,8 +25,9 @@ fn header_length() -> usize {
     8 + envelope::ENGINE.len()
 }
 
-/// The value of a quicksave's `bytes` of the level at place `level`, as a `T`.
-fn decode_as<T: serde::de::DeserializeOwned>(bytes: &[u8], level: u8) -> Result<T, Refused> {
+/// The value of a quicksave's `bytes` of the level at place `level`, as a `T` in the newest
+/// format's layout.
+fn decode_plain<T: serde::de::DeserializeOwned>(bytes: &[u8], level: u8) -> Result<T, Refused> {
     open(bytes, level)?.decode().map_err(Refused::Save)
 }
 
@@ -35,7 +36,7 @@ fn a_quicksave_comes_back_as_it_was_saved() {
     let bytes = encode(4, &value(true)).unwrap();
     assert_eq!(bytes[..7], [&b"OTQS"[..], &[5, 0, 4]].concat());
     assert_eq!(
-        decode_as::<(bool, Vec<u32>, String)>(&bytes, 4).unwrap(),
+        decode_plain::<(bool, Vec<u32>, String)>(&bytes, 4).unwrap(),
         value(true)
     );
 }
@@ -84,7 +85,7 @@ fn a_quicksave_with_any_one_byte_changed_is_refused() {
         let mut changed = bytes.clone();
         changed[at] ^= 1;
         assert!(
-            decode_as::<(bool, Vec<u32>, String)>(&changed, 2).is_err(),
+            decode_plain::<(bool, Vec<u32>, String)>(&changed, 2).is_err(),
             "byte {at}"
         );
     }
@@ -146,6 +147,14 @@ impl From<Before> for After {
     }
 }
 
+impl Save<1> for After {
+    const KIND: Kind<1> = QUICKSAVE;
+
+    fn from_older(opened: &Opened<1>) -> Result<Self, envelope::Refused> {
+        opened.decode::<Before>().map(Into::into)
+    }
+}
+
 fn cheating() -> CheatMode {
     let mut mode = CheatMode::default();
     mode.turn_on();
@@ -155,12 +164,12 @@ fn cheating() -> CheatMode {
 #[test]
 fn a_quicksave_carries_cheat_mode_after_the_rest() {
     let bytes = encode(1, &After(7, "A".to_owned(), cheating())).unwrap();
-    let after = decode_any::<After, After, Before>(&bytes, 1).unwrap();
+    let after = decode_as::<After>(&bytes, 1).unwrap();
     assert_eq!(after, After(7, "A".to_owned(), cheating()));
     let short = encode(1, &Before(7, "A".to_owned())).unwrap();
     assert!(
         matches!(
-            decode_any::<After, After, Before>(&short, 1),
+            decode_as::<After>(&short, 1),
             Err(Refused::Save(envelope::Refused::Broken(_)))
         ),
         "format 5 without cheat mode does not decode"
@@ -176,7 +185,7 @@ fn a_quicksave_of_format_3_loads_with_cheat_mode_off() {
     let bytes = format_3.seal([1], &Before(7, "A".to_owned())).unwrap();
     assert_eq!(bytes[4..6], [3, 0]);
     assert_eq!(
-        decode_any::<After, After, Before>(&bytes, 1).unwrap(),
+        decode_as::<After>(&bytes, 1).unwrap(),
         After(7, "A".to_owned(), CheatMode::default())
     );
 }

@@ -13,14 +13,16 @@ mod draw;
 mod font;
 pub mod id;
 mod items;
+mod kept;
 mod key;
 mod menus;
 mod movie;
+mod name;
 mod options;
 mod picture;
 mod progress;
 mod saves;
-pub mod scores;
+mod scores;
 mod screen;
 mod sheet;
 mod sliders;
@@ -376,6 +378,14 @@ impl Storage for NoFiles {
     }
 
     fn write(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    fn holds(&mut self, _name: &str) -> bool {
+        false
+    }
+
+    fn rename(&mut self, _name: &str, _to: &str) -> bool {
+        false
+    }
 }
 
 impl<'a> FrontEnd<'a> {
@@ -472,7 +482,7 @@ impl<'a> FrontEnd<'a> {
             key_map: vec![0; typing::KEY_MAP_ENTRIES * 2],
             slot_names: vec![Vec::new(); saves::SLOTS],
             typing: None,
-            scores: scores::Table::default(),
+            scores: scores::Table::fresh_campaign(),
             won: false,
             result: (0, scores::Time::default()),
             sheet: sheet::Sheet::default(),

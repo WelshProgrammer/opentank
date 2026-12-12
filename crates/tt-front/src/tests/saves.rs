@@ -1,17 +1,19 @@
-//! Loading and saving the slots, typing a name and the high score table.
+//! Loading and saving the slots and typing a name.
 
 use tt_formats::era::Era;
 use tt_formats::testutil::logged;
 
+use tt_formats::envelope::Save as _;
+
 use super::*;
 use crate::campaign::{Campaign, Name};
 
-const SCAN_A: u16 = 30;
-const ENTER: u16 = 28;
+pub(super) const SCAN_A: u16 = 30;
+pub(super) const ENTER: u16 = 28;
 const BACKSPACE: u16 = 14;
 const A: u16 = b'A' as u16;
 
-fn text(text: &str) -> Vec<u16> {
+pub(super) fn text(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
 
@@ -26,7 +28,7 @@ fn key_map() -> Vec<u8> {
 }
 
 /// A front end whose load, save and high score screens have their slots and cells.
-fn front_with_slots(files: &Files) -> FrontEnd<'static> {
+pub(super) fn front_with_slots(files: &Files) -> FrontEnd<'static> {
     files.put("usamap.txt", key_map());
     let mut assets = assets();
     let slot = |kind, id, k: u16| {
@@ -62,7 +64,7 @@ fn front_with_slots(files: &Files) -> FrontEnd<'static> {
     FrontEnd::new(assets, vec![[0; 3]; 256], CONFIG, Box::new(files.clone()), 0)
 }
 
-fn key(front: &mut FrontEnd<'_>, code: u16, now: u64) {
+pub(super) fn key(front: &mut FrontEnd<'_>, code: u16, now: u64) {
     key_pass(front, front.pointer, code, now);
 }
 
@@ -83,7 +85,7 @@ fn campaign(name: &str, mode: Mode) -> Campaign {
 
 /// The bytes of opentank's save of [`campaign`].
 fn save_file(name: &str, mode: Mode) -> Vec<u8> {
-    campaign(name, mode).seal().unwrap()
+    campaign(name, mode).seal([]).unwrap()
 }
 
 /// The bytes of a save in the original's layout of [`campaign`]: the tough byte, the six
@@ -104,7 +106,7 @@ fn saved(files: &Files, slot: usize) -> Campaign {
     Campaign::open(&files.get(&format!("SAVES\\SLOT{slot}.SAV")).unwrap()).unwrap()
 }
 
-fn slot_name(front: &FrontEnd<'_>, id: u16) -> Vec<u16> {
+pub(super) fn slot_name(front: &FrontEnd<'_>, id: u16) -> Vec<u16> {
     front
         .items
         .iter()
@@ -253,7 +255,7 @@ fn a_load_brings_back_whether_the_game_has_cheated() {
         cheated: true,
         ..campaign("CHEAT", Mode::Medieval)
     };
-    files.put("SAVES\\SLOT0.SAV", cheated.seal().unwrap());
+    files.put("SAVES\\SLOT0.SAV", cheated.seal([]).unwrap());
     files.put("SAVES\\SLOT1.SAV", save_file("CLEAN", Mode::Medieval));
     files.put("SAVES\\SAVE.002", original_save("OLD", Mode::Medieval));
     let mut front = front_with_slots(&files);
@@ -299,291 +301,6 @@ fn a_run_that_forces_cheat_mode_keeps_every_game_one_that_has_cheated() {
     save_to(&mut front, 1, 100);
     assert!(saved(&files, 1).cheated, "saved with no level played");
     assert!(!saved(&files, 0).cheated, "the save loaded is as it was");
-}
-
-/// A table file whose block 35, the time trial's level 3, has rows of 200, 180, 160 ...
-/// seconds, each with a score of 100.
-fn table() -> Vec<u8> {
-    let mut bytes = vec![0; 360_001];
-    bytes[360_000] = 26;
-    for row in 0..10 {
-        let seconds = 200 - 20 * row;
-        let cells = [
-            format!("ROW{row}"),
-            "100".to_owned(),
-            format!("{}mins {}secs", seconds / 60, seconds % 60),
-        ];
-        for (column, cell) in cells.iter().enumerate() {
-            let at = 35 * 9_000 + (row * 3 + column) * 300;
-            for (index, character) in text(cell).into_iter().enumerate() {
-                bytes[at + 2 * index..at + 2 * index + 2].copy_from_slice(&character.to_le_bytes());
-            }
-        }
-    }
-    bytes
-}
-
-fn cell(files: &Files, row: usize, column: usize) -> Vec<u16> {
-    let bytes = files.get("data\\hstable").unwrap();
-    let at = 35 * 9_000 + (row * 3 + column) * 300;
-    let characters: Vec<u16> = bytes[at..at + 300]
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u16::from_le_bytes(*pair))
-        .collect();
-    typing::visible(&characters).to_vec()
-}
-
-fn win_time_trial(front: &mut FrontEnd<'_>, score: u32, seconds: i32) {
-    win_time_trial_cheating(front, score, seconds, false);
-}
-
-fn win_time_trial_cheating(front: &mut FrontEnd<'_>, score: u32, seconds: i32, cheated: bool) {
-    front.mode = Mode::TimeTrial;
-    front.level = 3;
-    front.after_level(
-        LevelEnd {
-            won: true,
-            era_movie: None,
-            score,
-            clock: 20 * seconds,
-            tally: Tally::default(),
-            cheated,
-        },
-        1_000,
-    );
-}
-
-#[test]
-fn a_time_trial_result_takes_the_first_row_with_less_time_and_no_more_score() {
-    let files = Files::default();
-    files.put("data\\hstable", table());
-    let mut front = front_with_slots(&files);
-    win_time_trial(&mut front, 100, 150);
-    assert_eq!(front.screen(), Screen::HighScores);
-    assert!(front.cycle_timer.is_none(), "the cycling waits for the name");
-    assert_eq!(slot_name(&front, 151 + 9), text("*"));
-    key(&mut front, SCAN_A, 1_100);
-    key(&mut front, ENTER, 1_120);
-    assert!(front.cycle_timer.is_some());
-    assert_eq!(cell(&files, 3, 0), text("A"));
-    assert_eq!(cell(&files, 3, 1), text("100"));
-    assert_eq!(cell(&files, 3, 2), text("2mins 30secs"));
-    assert_eq!(cell(&files, 4, 0), text("ROW3"));
-    assert_eq!(cell(&files, 9, 0), text("ROW8"));
-}
-
-#[test]
-fn a_higher_score_with_less_time_is_passed_over_and_escape_leaves_no_name() {
-    let files = Files::default();
-    files.put("data\\hstable", table());
-    let mut front = front_with_slots(&files);
-    win_time_trial(&mut front, 99, 150);
-    assert!(front.typing.is_none(), "every row scored more");
-    assert_eq!(files.get("data\\hstable"), Some(table()), "not written");
-    win_time_trial(&mut front, 100, 199);
-    key(&mut front, SCAN_A, 1_100);
-    key(&mut front, 1, 1_120);
-    assert_eq!(cell(&files, 1, 0), Vec::<u16>::new());
-    assert_eq!(cell(&files, 1, 2), text("3mins 19secs"));
-    assert_eq!(cell(&files, 2, 0), text("ROW1"));
-}
-
-#[test]
-fn a_campaign_win_takes_the_first_row_scoring_strictly_less() {
-    let files = Files::default();
-    files.put("data\\hstable", table());
-    let mut front = front_with_slots(&files);
-    front.mode = Mode::TimeTrial;
-    front.level = 3;
-    front.won = true;
-    front.result = (100, scores::Time::default());
-    front.show_high_scores();
-    assert!(front.typing.is_none(), "a tie goes below the last row");
-    front.result = (101, scores::Time::of_clock(20 * 65));
-    front.show_high_scores();
-    key(&mut front, ENTER, 1_000);
-    assert_eq!(cell(&files, 0, 0), Vec::<u16>::new());
-    assert_eq!(cell(&files, 0, 1), text("101"));
-    assert_eq!(cell(&files, 0, 2), text("1mins 5secs"));
-    assert_eq!(cell(&files, 1, 0), text("ROW0"));
-}
-
-#[test]
-fn a_result_with_cheat_mode_on_skips_the_name_and_leaves_the_table_as_it_was() {
-    let files = Files::default();
-    files.put("data\\hstable", table());
-    let mut front = front_with_slots(&files);
-    win_time_trial_cheating(&mut front, 100, 150, true);
-    assert_eq!(front.screen(), Screen::HighScores);
-    assert!(front.typing.is_none(), "no name is typed");
-    assert!(front.cycle_timer.is_some(), "the cycling starts at once");
-    assert_eq!(
-        slot_name(&front, 151 + 9),
-        text("ROW3"),
-        "the table drawn as held"
-    );
-    assert_eq!(files.get("data\\hstable"), Some(table()), "not written");
-
-    win_time_trial(&mut front, 100, 150);
-    assert!(
-        front.typing.is_none(),
-        "the game has cheated, so its later results do not enter either"
-    );
-    assert_eq!(files.get("data\\hstable"), Some(table()), "not written");
-}
-
-#[test]
-fn view_mode_scores_0_and_a_missing_table_keeps_what_was_held() {
-    let files = Files::default();
-    files.put("data\\hstable", table());
-    let mut front = front_with_slots(&files);
-    front.mode = Mode::TimeTrial;
-    front.level = 3;
-    front.view_only = true;
-    front.show_high_scores();
-    assert!(front.typing.is_none());
-    assert_eq!(slot_name(&front, 151), text("ROW0"));
-    files.0.borrow_mut().clear();
-    front.level = 4;
-    front.show_high_scores();
-    assert_eq!(slot_name(&front, 151), text("ROW0"));
-    assert_eq!(files.get("data\\hstable"), None, "never made");
-}
-
-/// The rows the high score screen shows for `level` of `mode` in view mode, each as its name,
-/// score and time.
-fn rows_shown(front: &mut FrontEnd<'_>, mode: Mode, level: u8) -> Vec<[String; 3]> {
-    front.mode = mode;
-    front.level = level;
-    front.view_only = true;
-    front.show_high_scores();
-    front.view_only = false;
-    (0..10)
-        .map(|row| {
-            [0, 1, 2].map(|column| String::from_utf16(&slot_name(front, 151 + 3 * row + column)).unwrap())
-        })
-        .collect()
-}
-
-#[test]
-fn a_fresh_table_is_full_of_the_engines_own_rows_best_first() {
-    let fresh = scores::fresh_file();
-    assert_eq!(fresh.len(), 360_001);
-    assert_eq!(fresh.last(), Some(&26));
-
-    let files = Files::default();
-    files.put(scores::FILE, fresh);
-    let mut front = front_with_slots(&files);
-    let campaign: Vec<[String; 3]> = [
-        45_000, 40_000, 35_000, 30_000, 25_000, 20_000, 15_000, 10_000, 5_000, 0,
-    ]
-    .iter()
-    .map(|score| {
-        [
-            "DMA DESIGN".to_owned(),
-            score.to_string(),
-            "59mins 59secs".to_owned(),
-        ]
-    })
-    .collect();
-    let shared: Vec<[String; 3]> = (1..=10)
-        .rev()
-        .map(|seconds| {
-            [
-                "DMA DESIGN".to_owned(),
-                "0".to_owned(),
-                format!("0mins {seconds}secs"),
-            ]
-        })
-        .collect();
-    for (mode, level) in [(Mode::StoneAge, 0), (Mode::Modern, 3), (Mode::Future, 7)] {
-        assert_eq!(rows_shown(&mut front, mode, level), campaign, "{mode:?} {level}");
-    }
-    for (mode, level) in [(Mode::Training, 0), (Mode::TimeTrial, 3), (Mode::TimeTrial, 7)] {
-        assert_eq!(rows_shown(&mut front, mode, level), shared, "{mode:?} {level}");
-    }
-}
-
-#[test]
-fn a_fresh_table_takes_any_campaign_score_above_0_at_its_bottom_row() {
-    let fresh = scores::fresh_file();
-    let files = Files::default();
-    files.put(scores::FILE, fresh.clone());
-    let mut front = front_with_slots(&files);
-    front.mode = Mode::Modern;
-    front.level = 3;
-    front.won = true;
-    front.result = (0, scores::Time::of_clock(20 * 65));
-    front.show_high_scores();
-    assert!(
-        front.typing.is_none(),
-        "a score of 0 ties with the bottom row and stays out"
-    );
-    assert_eq!(files.get(scores::FILE), Some(fresh), "not written");
-
-    front.result = (1, scores::Time::of_clock(20 * 65));
-    front.show_high_scores();
-    key(&mut front, SCAN_A, 1_000);
-    key(&mut front, ENTER, 1_020);
-    let rows = rows_shown(&mut front, Mode::Modern, 3);
-    assert_eq!(rows[8], ["DMA DESIGN", "5000", "59mins 59secs"]);
-    assert_eq!(rows[9], ["A", "1", "1mins 5secs"]);
-    assert_eq!(rows_shown(&mut front, Mode::Modern, 4)[9][1], "0");
-}
-
-#[test]
-fn a_fresh_table_s_top_row_goes_to_a_campaign_score_above_45000() {
-    let files = Files::default();
-    files.put(scores::FILE, scores::fresh_file());
-    let mut front = front_with_slots(&files);
-    front.mode = Mode::Modern;
-    front.level = 3;
-    front.won = true;
-    front.result = (45_000, scores::Time::of_clock(20 * 65));
-    front.show_high_scores();
-    key(&mut front, SCAN_A, 1_000);
-    key(&mut front, ENTER, 1_020);
-    let rows = rows_shown(&mut front, Mode::Modern, 3);
-    assert_eq!(rows[0], ["DMA DESIGN", "45000", "59mins 59secs"]);
-    assert_eq!(rows[1], ["A", "45000", "1mins 5secs"], "a tie goes below");
-    assert_eq!(rows[2][1], "40000");
-
-    front.won = true;
-    front.result = (45_001, scores::Time::of_clock(20 * 65));
-    front.show_high_scores();
-    key(&mut front, ENTER, 2_000);
-    let rows = rows_shown(&mut front, Mode::Modern, 3);
-    assert_eq!(rows[0], ["", "45001", "1mins 5secs"]);
-    assert_eq!(rows[1], ["DMA DESIGN", "45000", "59mins 59secs"]);
-    assert_eq!(rows[2], ["A", "45000", "1mins 5secs"]);
-    assert_eq!(rows[9][1], "10000", "two rows have dropped off the bottom");
-}
-
-#[test]
-fn a_fresh_table_takes_a_time_trial_with_more_than_its_bottom_row_s_time_left() {
-    let fresh = scores::fresh_file();
-    let files = Files::default();
-    files.put(scores::FILE, fresh.clone());
-    let mut front = front_with_slots(&files);
-    win_time_trial(&mut front, 0, 1);
-    assert!(front.typing.is_none(), "a tie with the bottom row stays out");
-    assert_eq!(files.get(scores::FILE), Some(fresh), "not written");
-
-    win_time_trial(&mut front, 0, 2);
-    key(&mut front, SCAN_A, 1_100);
-    key(&mut front, ENTER, 1_120);
-    assert_eq!(cell(&files, 8, 2), text("0mins 2secs"));
-    assert_eq!(cell(&files, 9, 0), text("A"));
-    assert_eq!(cell(&files, 9, 1), text("0"));
-    assert_eq!(cell(&files, 9, 2), text("0mins 2secs"));
-
-    win_time_trial(&mut front, 0, 11);
-    key(&mut front, ENTER, 2_000);
-    assert_eq!(cell(&files, 0, 2), text("0mins 11secs"));
-    assert_eq!(cell(&files, 1, 2), text("0mins 10secs"));
-    assert_eq!(cell(&files, 9, 2), text("0mins 2secs"));
 }
 
 #[test]
@@ -641,38 +358,88 @@ fn a_short_original_save_or_one_of_a_mode_above_5_is_not_imported() {
     assert!(front.is_tough());
 }
 
-#[test]
-fn a_save_of_a_newer_format_shows_no_name_and_loads_nothing() {
-    let files = Files::default();
+/// A save of a format newer than this build reads, and one whose checksum is broken.
+fn refused_saves() -> [Vec<u8>; 2] {
     let mut newer = save_file("LATER", Mode::Future);
     newer[4] = 3;
+    let mut damaged = save_file("BROKEN", Mode::Modern);
+    *damaged.last_mut().unwrap() ^= 1;
+    [newer, damaged]
+}
+
+#[test]
+fn a_save_of_a_newer_format_is_set_aside_and_its_slot_shows_no_name_and_loads_nothing() {
+    let files = Files::default();
+    let [newer, _] = refused_saves();
     files.put("SAVES\\SLOT5.SAV", newer.clone());
     let mut front = front_with_slots(&files);
     let ((), logs) = logged(|| front.slots(Screen::Load, Screen::CampaignMenu));
     assert!(logs.iter().any(|log| {
         log.level == tracing::Level::WARN
-            && log
-                .field("message")
-                .is_some_and(|message| message.contains("of format 3, and this build reads formats 1 to 2"))
+            && log.field("message").is_some_and(|message| {
+                message.contains("kept as SAVES\\bad_1_SLOT5.SAV")
+                    && message.contains("of format 3, and this build reads formats 1 to 2")
+            })
     }));
     assert_eq!(slot_name(&front, 116), Vec::<u16>::new());
     click(&mut front, (200, 125 + 26 * 5), 20);
     assert_eq!(front.screen(), Screen::Load);
-    assert_eq!(files.get("SAVES\\SLOT5.SAV"), Some(newer));
+    assert_eq!(files.get("SAVES\\SLOT5.SAV"), None);
+    assert_eq!(files.get("SAVES\\bad_1_SLOT5.SAV"), Some(newer));
 }
 
 #[test]
-fn saving_over_a_refused_save_asks_first_and_no_keeps_its_bytes() {
+fn a_refused_save_set_aside_leaves_its_slot_to_the_original_s_save() {
     let files = Files::default();
-    let mut newer = save_file("LATER", Mode::Future);
-    newer[4] = 3;
-    let mut damaged = save_file("BROKEN", Mode::Modern);
-    *damaged.last_mut().unwrap() ^= 1;
-    files.put("SAVES\\SLOT5.SAV", newer.clone());
+    let [_, damaged] = refused_saves();
     files.put("SAVES\\SLOT6.SAV", damaged.clone());
+    files.put("SAVES\\bad_1_SLOT6.SAV", b"an older one".to_vec());
+    files.put("SAVES\\SAVE.006", original_save("FROM 1999", Mode::Modern));
+    let mut front = front_with_slots(&files);
+    front.slots(Screen::Load, Screen::CampaignMenu);
+    assert_eq!(slot_name(&front, 117), text("FROM 1999"));
+    assert_eq!(saved(&files, 6), campaign("FROM 1999", Mode::Modern));
+    assert_eq!(files.get("SAVES\\bad_2_SLOT6.SAV"), Some(damaged));
+    assert_eq!(
+        files.get("SAVES\\bad_1_SLOT6.SAV"),
+        Some(b"an older one".to_vec())
+    );
+}
+
+#[test]
+fn saving_into_a_slot_whose_refused_save_was_set_aside_asks_nothing_and_keeps_its_bytes() {
+    let files = Files::default();
+    let refused = refused_saves();
+    files.put("SAVES\\SLOT5.SAV", refused[0].clone());
+    files.put("SAVES\\SLOT6.SAV", refused[1].clone());
     let mut front = front_with_slots(&files);
     front.slots(Screen::Save, Screen::CampaignMenu);
-    for (slot, bytes) in [(5_u16, newer), (6, damaged)] {
+    for (slot, bytes) in [5_u16, 6].into_iter().zip(refused) {
+        let at = (200, 125 + 26 * i32::from(slot));
+        assert_eq!(slot_name(&front, 131 + slot), Vec::<u16>::new());
+        click(&mut front, at, 20);
+        assert!(front.asking.is_none(), "slot {slot} is empty");
+        key(&mut front, SCAN_A, 320);
+        key(&mut front, ENTER, 340);
+        assert_eq!(saved(&files, usize::from(slot)).name.characters(), text("A"));
+        assert_eq!(
+            files.get(&format!("SAVES\\bad_1_SLOT{slot}.SAV")),
+            Some(bytes),
+            "slot {slot} is kept"
+        );
+    }
+}
+
+#[test]
+fn saving_over_a_refused_save_that_cannot_be_set_aside_asks_first_and_no_keeps_its_bytes() {
+    let files = Files::default();
+    files.1.set(true);
+    let refused = refused_saves();
+    files.put("SAVES\\SLOT5.SAV", refused[0].clone());
+    files.put("SAVES\\SLOT6.SAV", refused[1].clone());
+    let mut front = front_with_slots(&files);
+    front.slots(Screen::Save, Screen::CampaignMenu);
+    for (slot, bytes) in [5_u16, 6].into_iter().zip(refused) {
         let at = (200, 125 + 26 * i32::from(slot));
         assert_eq!(slot_name(&front, 131 + slot), Vec::<u16>::new());
         click(&mut front, at, 20);

@@ -434,6 +434,18 @@ If you still have saves from the original game on an old PC or a backup disk, co
 from. opentank reads each one, writes it out as one of its own saves and leaves the original
 file alone. If a slot has both, opentank's own save wins.
 
+**High scores:** Every level's top ten lives in `data/saves/scores.sav`, which turns up the first
+time you get on a table. Every table starts full of DMA Design's own scores to beat.
+
+Your `hstable` from the original game can also be imported in the sane way as the saves: copy it 
+into `data/data` and it'll be read the next time you look at a table, and then written to the new
+`scores.sav`, leaving the original file alone. If both are there, opentank's takes priority.
+
+**Files opentank can't read:** If a save or the scores file is damaged, or comes from a newer
+opentank than the one you're running, it won't be overwritten. opentank simply renames it
+with `bad_1_` on the front (`bad_2_` if that's taken, and so on), leaves it in `data/saves` and
+carries on with an empty slot or a fresh set of tables.
+
 **Quicksave:** There is a single, global quicksave slot. Press **F5** in a level to save it
 exactly as it is, and **F8** to load it back. Press F8 on a different level from the one you
 quicksaved and the game tells you “Can't load, Wrong level!”. The quicksave survives quitting

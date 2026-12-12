@@ -10,9 +10,9 @@
 mod tests;
 
 use serde::{Deserialize, Serialize};
-use tt_formats::envelope::{Kind, Refused, Unsealable};
+use tt_formats::envelope::{Kind, Opened, Refused, Save};
 
-use crate::typing::visible;
+use crate::kept::Imported;
 use crate::{Mode, Progress};
 
 /// The campaign saves' kind of save. Each format that has shipped stays readable: a new
@@ -88,69 +88,18 @@ impl From<CampaignBeforeCheats> for Campaign {
 }
 
 /// A save's name: up to 20 characters of 16 bits, none of them 0.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "Vec<u16>", into = "Vec<u16>")]
-pub(crate) struct Name(Vec<u16>);
+pub(crate) type Name = crate::name::Name<NAME_CHARACTERS>;
 
-impl Name {
-    /// The name of the characters of `text` up to its first 0, cut at 20.
-    pub(crate) fn of(text: &[u16]) -> Self {
-        let characters = visible(text);
-        Self(characters[..characters.len().min(NAME_CHARACTERS)].to_vec())
-    }
+impl Save for Campaign {
+    const KIND: Kind<0> = CAMPAIGN;
 
-    /// The characters.
-    pub(crate) fn characters(&self) -> &[u16] {
-        &self.0
+    /// A save of format 1 gives a game that has not cheated.
+    fn from_older(opened: &Opened<0>) -> Result<Self, Refused> {
+        opened.decode::<CampaignBeforeCheats>().map(Into::into)
     }
 }
 
-impl TryFrom<Vec<u16>> for Name {
-    type Error = String;
-
-    fn try_from(characters: Vec<u16>) -> Result<Self, String> {
-        if characters.len() > NAME_CHARACTERS {
-            Err(format!("a name of {} characters is too long", characters.len()))
-        } else if characters.contains(&0) {
-            Err("a name holds a character 0".to_owned())
-        } else {
-            Ok(Self(characters))
-        }
-    }
-}
-
-impl From<Name> for Vec<u16> {
-    fn from(name: Name) -> Self {
-        name.0
-    }
-}
-
-impl Campaign {
-    /// The bytes of a save of this campaign.
-    ///
-    /// # Errors
-    ///
-    /// When the campaign does not encode.
-    pub(crate) fn seal(&self) -> Result<Vec<u8>, Unsealable> {
-        CAMPAIGN.seal([], self)
-    }
-
-    /// The campaign of save `bytes`, logging the version of the engine that wrote it. A save
-    /// of format 1 gives a game that has not cheated.
-    ///
-    /// # Errors
-    ///
-    /// [`Refused`] for bytes of no campaign save, of a format this build does not read, whose
-    /// checksum does not match or that do not decode.
-    pub(crate) fn open(bytes: &[u8]) -> Result<Self, Refused> {
-        let opened = CAMPAIGN.open(bytes)?;
-        tracing::debug!("the save was written by opentank {}", opened.engine);
-        match opened.format {
-            BEFORE_CHEATS => opened.decode::<CampaignBeforeCheats>().map(Into::into),
-            _ => opened.decode(),
-        }
-    }
-
+impl Imported for Campaign {
     /// The campaign of `bytes`, a save in the original's layout: 72 bytes, the tough byte
     /// tough when not 0, and a mode from 0 to 5. The name ends at its first 0. The original
     /// has no cheat mode, so the game has not cheated.
@@ -158,7 +107,7 @@ impl Campaign {
     /// # Errors
     ///
     /// A save of another size or of a mode above 5.
-    pub(crate) fn from_original(bytes: &[u8]) -> Result<Self, String> {
+    fn from_original(bytes: &[u8]) -> Result<Self, String> {
         let bytes: &[u8; ORIGINAL_SIZE] = bytes
             .try_into()
             .map_err(|_| format!("{} bytes, where the original writes {ORIGINAL_SIZE}", bytes.len()))?;

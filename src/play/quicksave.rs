@@ -15,9 +15,8 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use tt_formats::envelope::{self, Kind, Opened, Unsealable};
+use tt_formats::envelope::{self, Kind, Opened, Save, Unsealable};
 use tt_world::cheat_mode::CheatMode;
 use tt_world::local::input::Edges;
 use tt_world::local::panel::{Group, PanelState};
@@ -33,7 +32,7 @@ use super::prompts::Prompts;
 use super::view::{Sway, View};
 
 /// The quicksave's kind of save. A change to [`State`] bumps the format, and an older
-/// format stays readable only while [`decode`] has a case for it.
+/// format stays readable only while [`State`]'s [`Save::from_older`] has a case for it.
 const QUICKSAVE: Kind<1> = Kind {
     magic: *b"OTQS",
     format: 5,
@@ -141,6 +140,19 @@ impl From<StateBeforeCheats> for State {
     }
 }
 
+impl Save<1> for State {
+    const KIND: Kind<1> = QUICKSAVE;
+
+    /// A quicksave of format 4 gives its state with the radar map's clock as the level's
+    /// set-up leaves it, and one of format 3 the same with cheat mode off.
+    fn from_older(opened: &Opened<1>) -> Result<Self, envelope::Refused> {
+        match opened.format {
+            BEFORE_PANEL => opened.decode::<StateBeforePanel>().map(Into::into),
+            _ => opened.decode::<StateBeforeCheats>().map(Into::into),
+        }
+    }
+}
+
 impl State {
     /// The game's setting the level was played in, which its set-up is made with again.
     pub(super) fn setting(&self) -> Setting {
@@ -235,31 +247,18 @@ fn open(bytes: &[u8], level: u8) -> Result<Opened<1>, Refused> {
 }
 
 /// The state of quicksave `bytes`, which has to be of the level at place `level` in the
-/// pack. A quicksave of format 4 gives its state with the radar map's clock as the level's
-/// set-up leaves it, and one of format 3 the same with cheat mode off.
+/// pack, in any format [`State`] reads.
 ///
 /// # Errors
 ///
 /// [`Refused`] as [`open`] gives it, and for a state that does not decode.
 pub(super) fn decode(bytes: &[u8], level: u8) -> Result<State, Refused> {
-    decode_any::<State, StateBeforePanel, StateBeforeCheats>(bytes, level)
+    decode_as(bytes, level)
 }
 
-/// The value of quicksave `bytes` of the level at place `level`: a `T`, or a `Four` made one
-/// for a quicksave of format 4 and a `Three` for one of format 3.
-fn decode_any<T, Four, Three>(bytes: &[u8], level: u8) -> Result<T, Refused>
-where
-    T: DeserializeOwned,
-    Four: DeserializeOwned + Into<T>,
-    Three: DeserializeOwned + Into<T>,
-{
-    let opened = open(bytes, level)?;
-    let value = match opened.format {
-        BEFORE_CHEATS => opened.decode::<Three>().map(Into::into),
-        BEFORE_PANEL => opened.decode::<Four>().map(Into::into),
-        _ => opened.decode(),
-    };
-    value.map_err(Refused::Save)
+/// The value of quicksave `bytes` of the level at place `level`, as a `T`.
+fn decode_as<T: Save<1>>(bytes: &[u8], level: u8) -> Result<T, Refused> {
+    T::of(&open(bytes, level)?).map_err(Refused::Save)
 }
 
 /// Writes quicksave `bytes` to `path`, through a file beside it that then takes its place,

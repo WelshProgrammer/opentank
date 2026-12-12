@@ -341,8 +341,7 @@ impl ScreenSpan {
 /// keeps counting, and the sound plays on. A level's options screen hands its changes back.
 /// A run with `--cheats` forces cheat mode on the front end's game
 /// ([`FrontEnd::force_cheats`]), and a level starts in cheat mode when the game has cheated
-/// ([`FrontEnd::has_cheated`]). A game folder with no high score table is given the engine's
-/// own before the opening movies.
+/// ([`FrontEnd::has_cheated`]).
 ///
 /// # Errors
 ///
@@ -355,7 +354,6 @@ pub fn run(session: &mut Session<'_, '_>, limit: Option<u64>) -> Result<(), Box<
         mut palette,
     } = session.front.as_ref().map_err(ToString::to_string)?.clone();
     let files = Files::of(session.data);
-    files.make_missing_scores();
     let mut run = 0_u64;
     for movie in OPENING_MOVIES {
         if !show_movie(session, movie, "before the front end", (&mut run, limit))? {

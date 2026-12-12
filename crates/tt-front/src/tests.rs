@@ -9,6 +9,7 @@ use crate::picture;
 
 mod options;
 mod saves;
+mod scores;
 mod sheet;
 mod warnings;
 
@@ -157,9 +158,13 @@ const CONFIG: Config = Config {
     effects: true,
 };
 
-/// Files kept in memory, shared with the test that made them.
+/// Files kept in memory, shared with the test that made them, and whether the folder refuses
+/// to move one.
 #[derive(Debug, Clone, Default)]
-struct Files(std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Vec<u8>>>>);
+struct Files(
+    std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Vec<u8>>>>,
+    std::rc::Rc<std::cell::Cell<bool>>,
+);
 
 impl Files {
     fn get(&self, name: &str) -> Option<Vec<u8>> {
@@ -178,6 +183,22 @@ impl Storage for Files {
 
     fn write(&mut self, name: &str, bytes: &[u8]) {
         self.put(name, bytes.to_vec());
+    }
+
+    fn holds(&mut self, name: &str) -> bool {
+        self.0.borrow().contains_key(name)
+    }
+
+    fn rename(&mut self, name: &str, to: &str) -> bool {
+        let mut files = self.0.borrow_mut();
+        if self.1.get() || files.contains_key(to) {
+            return false;
+        }
+        let Some(bytes) = files.remove(name) else {
+            return false;
+        };
+        files.insert(to.to_owned(), bytes);
+        true
     }
 }
 

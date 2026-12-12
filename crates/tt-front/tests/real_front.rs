@@ -81,6 +81,14 @@ fn every_screen_parses_with_the_status_bar_and_the_maps_list_their_levels_last_f
 struct NoFiles;
 
 impl tt_front::Storage for NoFiles {
+    fn holds(&mut self, _name: &str) -> bool {
+        false
+    }
+
+    fn rename(&mut self, _name: &str, _to: &str) -> bool {
+        false
+    }
+
     fn read(&mut self, _: &str) -> Option<Vec<u8>> {
         None
     }
